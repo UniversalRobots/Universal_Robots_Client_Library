@@ -35,6 +35,9 @@
 #include <ur_client_library/ur/ur_driver.h>
 #include <ur_client_library/log.h>
 
+#include <functional>
+#include <memory>
+
 namespace urcl
 {
 /*!
@@ -185,7 +188,12 @@ public:
   };
 
 private:
-  void handleRobotProgramState(bool program_running);
+  // Mutexes and condition variables used by the program-state callback. The callback owns a
+  // shared_ptr to this, so a driver kept after the wrapper is destroyed cannot lock members that
+  // no longer exist.
+  struct ProgramState;
+
+  static void handleRobotProgramState(const std::shared_ptr<ProgramState>& state, bool program_running);
 
   void initInternal(const UrDriverConfiguration& driver_config);
 
@@ -201,19 +209,15 @@ private:
 
   bool robot_initialized_ = false;
 
-  bool program_running_;
-  std::condition_variable program_running_cv_;
-  std::condition_variable program_not_running_cv_;
-  std::mutex program_running_mutex_;
-  std::mutex program_not_running_mutex_;
+  //! Shared with the program-state callback installed on the driver.
+  std::shared_ptr<ProgramState> program_state_;
 
   bool headless_mode_;
   std::string autostart_program_;
 
-  //! Declared last so ~UrDriver runs while the program-state mutexes above are still alive.
-  //! handleRobotProgramState locks those mutexes from the reverse-interface worker. Construction
-  //! failure skips ~ExampleRobotWrapper and destroys members directly, so this position covers that
-  //! path as well. ~ExampleRobotWrapper() also resets this pointer.
+  //! Declared last so a failed constructor runs ~UrDriver while program_state_ above is still held
+  //! here. ~ExampleRobotWrapper() also resets this pointer. The callback keeps its own
+  //! shared_ptr, so a caller that retains the driver does not call back into this object.
   std::shared_ptr<urcl::UrDriver> ur_driver_;
 };
 }  // namespace urcl
