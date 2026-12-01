@@ -176,12 +176,12 @@ setup() {
 }
 
 @test "extra container environment is forwarded" {
-  run main -m ur7e -v 10.15.0-preview-1 -e CB_TYPE=CB7 -e TF_TYPE_CONTROLLER=TF_V2 -t
+  run main -m ur7e -v 10.15.0 -e CB_TYPE=CB7 -e TF_TYPE_CONTROLLER=TF_V2 -t
   echo "$output"
   [ $status -eq 0 ]
   [[ "$output" == *"-e CB_TYPE=CB7"* ]]
   [[ "$output" == *"-e TF_TYPE_CONTROLLER=TF_V2"* ]]
-  [[ "$output" == *"universalrobots/ursim_polyscopex:10.15.0-preview-1"* ]]
+  [[ "$output" == *"universalrobots/ursim_polyscopex:10.15.0"* ]]
 }
 
 @test "invalid extra container environment is rejected" {
