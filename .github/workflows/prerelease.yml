@@ -22,8 +22,6 @@ jobs:
             OS_VERSION: jammy
           - ROS_DISTRO: jazzy
             OS_VERSION: noble
-          - ROS_DISTRO: kilted
-            OS_VERSION: noble
           - ROS_DISTRO: lyrical
             OS_VERSION: resolute
           - ROS_DISTRO: rolling
