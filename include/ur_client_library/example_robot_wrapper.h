@@ -195,9 +195,6 @@ private:
   //! primary client to interact with the robot
   std::shared_ptr<urcl::primary_interface::PrimaryClient> primary_client_;
 
-  //! UR driver to interact with the robot
-  std::shared_ptr<urcl::UrDriver> ur_driver_;
-
   comm::INotifier notifier_;
 
   std::atomic<bool> rtde_communication_started_ = false;
@@ -212,6 +209,12 @@ private:
 
   bool headless_mode_;
   std::string autostart_program_;
+
+  //! Declared last so ~UrDriver runs while the program-state mutexes above are still alive.
+  //! handleRobotProgramState locks those mutexes from the reverse-interface worker. Construction
+  //! failure skips ~ExampleRobotWrapper and destroys members directly, so this position covers that
+  //! path as well. ~ExampleRobotWrapper() also resets this pointer.
+  std::shared_ptr<urcl::UrDriver> ur_driver_;
 };
 }  // namespace urcl
 

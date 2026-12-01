@@ -122,6 +122,11 @@ void ExampleRobotWrapper::initInternal(const UrDriverConfiguration& driver_confi
 
 ExampleRobotWrapper::~ExampleRobotWrapper()
 {
+  // ~UrDriver() stops the control program and joins the reverse-interface worker. That worker can
+  // still call handleRobotProgramState, which locks program_running_mutex_ and
+  // program_not_running_mutex_. Reset the driver here, while those members are alive. Keeping
+  // ur_driver_ last gives the same order when the constructor throws and this destructor is skipped.
+  ur_driver_.reset();
 }
 
 bool ExampleRobotWrapper::clearProtectiveStop()

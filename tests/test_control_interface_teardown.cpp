@@ -54,9 +54,15 @@ namespace
 // is gone, which is when that callback member is destroyed. The callback copies the observers onto
 // its stack first, so it can report that fact after the member is gone without reading freed memory
 // except for `token`, which is the use AddressSanitizer and ThreadSanitizer should report.
+//
+// A by-value handler copy keeps one State alive after the stored callback is destroyed, so
+// last_copy_destroyed stays false. copies_at_entry is the count once that invocation copy exists.
+// copies_dropped records whether the stored callback disappears while the invocation is paused.
 struct CallbackLifetime
 {
   std::shared_ptr<std::atomic<int>> copies = std::make_shared<std::atomic<int>>(0);
+  std::shared_ptr<std::atomic<int>> copies_at_entry = std::make_shared<std::atomic<int>>(0);
+  std::shared_ptr<std::atomic<bool>> copies_dropped = std::make_shared<std::atomic<bool>>(false);
   std::shared_ptr<std::atomic<bool>> last_copy_destroyed = std::make_shared<std::atomic<bool>>(false);
   std::shared_ptr<std::atomic<bool>> entered = std::make_shared<std::atomic<bool>>(false);
   std::shared_ptr<std::atomic<bool>> release = std::make_shared<std::atomic<bool>>(false);
@@ -68,6 +74,8 @@ struct CallbackLifetime
     static constexpr int TOKEN = 0x5A5A5A5A;
 
     std::shared_ptr<std::atomic<int>> copies;
+    std::shared_ptr<std::atomic<int>> copies_at_entry;
+    std::shared_ptr<std::atomic<bool>> copies_dropped;
     std::shared_ptr<std::atomic<bool>> last_copy_destroyed;
     std::shared_ptr<std::atomic<bool>> entered;
     std::shared_ptr<std::atomic<bool>> release;
@@ -77,6 +85,8 @@ struct CallbackLifetime
 
     explicit State(const CallbackLifetime& owner)
       : copies(owner.copies)
+      , copies_at_entry(owner.copies_at_entry)
+      , copies_dropped(owner.copies_dropped)
       , last_copy_destroyed(owner.last_copy_destroyed)
       , entered(owner.entered)
       , release(owner.release)
@@ -88,6 +98,8 @@ struct CallbackLifetime
 
     State(const State& other)
       : copies(other.copies)
+      , copies_at_entry(other.copies_at_entry)
+      , copies_dropped(other.copies_dropped)
       , last_copy_destroyed(other.last_copy_destroyed)
       , entered(other.entered)
       , release(other.release)
@@ -100,6 +112,8 @@ struct CallbackLifetime
 
     State(State&& other) noexcept
       : copies(std::move(other.copies))
+      , copies_at_entry(std::move(other.copies_at_entry))
+      , copies_dropped(std::move(other.copies_dropped))
       , last_copy_destroyed(std::move(other.last_copy_destroyed))
       , entered(std::move(other.entered))
       , release(std::move(other.release))
@@ -122,14 +136,24 @@ struct CallbackLifetime
 
     void run() const
     {
+      auto live_copies = copies;
+      auto at_entry = copies_at_entry;
+      auto dropped = copies_dropped;
       auto destroyed = last_copy_destroyed;
       auto is_entered = entered;
       auto may_finish = release;
       auto saw = saw_destroyed;
       auto ok = token_ok;
+      // Count after the caller has made its by-value handler copy, and before destruction can run.
+      const int entry_count = live_copies->load();
+      at_entry->store(entry_count);
       is_entered->store(true);
       while (!may_finish->load())
       {
+        if (live_copies->load() < entry_count)
+        {
+          dropped->store(true);
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
       }
       saw->store(destroyed->load());
@@ -224,6 +248,28 @@ public:
   }
 };
 
+// Set before any wait. waitFor() throws on timeout, and the interface is destroyed while the
+// exception unwinds. Without this, a callback that enters as that wait times out stays paused and
+// shutdown() joins the worker forever.
+class ReleaseOnExit
+{
+public:
+  explicit ReleaseOnExit(std::atomic<bool>& release) : release_(release)
+  {
+  }
+
+  ~ReleaseOnExit()
+  {
+    release_.store(true);
+  }
+
+  ReleaseOnExit(const ReleaseOnExit&) = delete;
+  ReleaseOnExit& operator=(const ReleaseOnExit&) = delete;
+
+private:
+  std::atomic<bool>& release_;
+};
+
 template <typename Destroy>
 class ReleaseAndJoin
 {
@@ -266,11 +312,14 @@ template <typename Interface>
 void destroyWhileCallbackIsPaused(std::unique_ptr<Interface>& interface, CallbackLifetime& lifetime,
                                   const std::shared_ptr<std::atomic<bool>>& destructor_started)
 {
+  ReleaseOnExit release_on_exit(*lifetime.release);
   waitFor([&]() { return lifetime.entered->load(); }, std::chrono::seconds(2));
   {
     ReleaseAndJoin join(*lifetime.release, [&interface]() { interface.reset(); });
     waitFor([&]() { return destructor_started->load(); }, std::chrono::seconds(2));
     waitWhileCallbackIsPaused(*lifetime.last_copy_destroyed);
+    EXPECT_FALSE(lifetime.copies_dropped->load());
+    EXPECT_EQ(lifetime.copies->load(), lifetime.copies_at_entry->load());
     EXPECT_FALSE(lifetime.last_copy_destroyed->load());
   }
   EXPECT_FALSE(lifetime.saw_destroyed->load());
