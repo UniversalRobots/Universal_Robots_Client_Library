@@ -166,7 +166,7 @@ jobs:
             PROGRAM_FOLDER: 'tests/resources/dockerursim/programs/polyscopex/10.14.0/ur7e'
             POLYSCOPE_X_WITH_REMOTE_CONTROL: 'true'
             CITADEL_DB_FOLDER: 'tests/resources/dockerursim/citadelDB/10.14.0'
-          - ROBOT_MODEL: 'ur7e'
+          - ROBOT_MODEL: 'ur17g-1300'
             URSIM_VERSION: '10.15.0'
             PROGRAM_FOLDER: 'tests/resources/dockerursim/programs/polyscopex/10.15.0/ur7e'
             # The image enumerates CB5 and tool flange V1 unless these are set.
