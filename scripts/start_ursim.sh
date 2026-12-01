@@ -151,11 +151,14 @@ strip_robot_model()
 {
   local robot_model=$1
   local robot_series=$2
-  if [[ "$robot_series" == "cb3" ]]; then
+  if [[ "$robot_model" = @(ur10g-1750|ur17g-1300|ur18g-950) ]]; then
+    # URSim expects the series letter to stay lowercase: UR10g-1750, UR17g-1300, UR18g-950.
+    ROBOT_MODEL="UR${robot_model:2}"
+  elif [[ "$robot_series" == "cb3" ]]; then
     ROBOT_MODEL=${robot_model^^}
   else
     ROBOT_MODEL=${robot_model^^}
-    # UR8LONG, UR15, UR18, UR20, UR30 and g-Series models need no further adjustment
+    # UR8LONG, UR15, UR18, UR20 and UR30 need no further adjustment
     if [[ "$robot_model" = @(ur3e|ur5e|ur10e|ur16e) ]]; then
       ROBOT_MODEL=$(echo "${ROBOT_MODEL:0:$((${#ROBOT_MODEL}-1))}")
     elif [[ "$robot_model" = @(ur7e|ur12e) ]]; then

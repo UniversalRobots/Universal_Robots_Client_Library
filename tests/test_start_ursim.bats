@@ -434,7 +434,7 @@ setup() {
   image=$(echo "$output" | tail -n1 | awk '{ print $NF }')
   [ "$image" == "registry.example.com/robots/custom-ursim:latest" ]
   [[ "$output" == *"--privileged"* ]]
-  [[ "$output" == *"ROBOT_TYPE=UR10G-1750"* ]]
+  [[ "$output" == *"ROBOT_TYPE=UR10g-1750"* ]]
 }
 
 @test "image override takes precedence over registry" {
@@ -526,7 +526,7 @@ setup() {
     echo "$output"
     [ $status -eq 0 ]
     model=$(echo "$output" | tail -n1 | grep -Po -- '-e ROBOT_TYPE=\S+' | cut -d '=' -f2)
-    [ "$model" == "${robot_model^^}" ]
+    [ "$model" == "UR${robot_model#ur}" ]
   done
 }
 
