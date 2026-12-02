@@ -1,16 +1,17 @@
 set_safety_mode_transition_hardness(1)
 reset_world_model()
 set_input_actions_to_default()
-set_analog_outputdomain(0,0)
-set_analog_outputdomain(1,0)
-set_standard_analog_input_domain(0,0)
-set_standard_analog_input_domain(1,0)
+set_analog_io_domain("CB_AO0",0)
+set_analog_io_domain("CB_AO1",0)
+set_analog_io_domain("CB_AI0",0)
+set_analog_io_domain("CB_AI1",0)
 set_tool_output_mode(0)
-set_tool_voltage(0)
-set_tool_digital_output_mode(0,1)
-set_tool_digital_output_mode(1,1)
-set_tool_analog_input_domain(0,0)
-set_tool_analog_input_domain(1,0)
+set_power_output("T0_V", 0)
+set_digital_output_mode("T0_DO0",1)
+set_digital_output_mode("T0_DO1",1)
+set_power_output("T2_V", 0)
+set_analog_io_domain("T0_AI0",0)
+set_analog_io_domain("T0_AI1",0)
 set_gravity([0, 0, 9.82])
 local existingBaseParent = get_frame_parent("base")
 local basePose = get_pose("base", existingBaseParent)
@@ -208,7 +209,7 @@ def ur_path_move(end_q, v, rampdown=False):
 end
 # End of Move Helper
 # Waypoint variable for Home smart skill
-global Home = struct(p=p[-1.8246917738038495e-9, -0.2329000001676105, 1.0793999999522315, 3.987257497300885e-9, 2.2214414675120993, -2.221441467056474], frame="base", q=[0, -1.5707963249999999, 0, -1.5707963249999999, 0, 0])
+global Home = struct(p=p[-2.5776508522129728e-9, -0.3258000002387199, 1.518599999933177, 3.987257497300885e-9, 2.2214414675120993, -2.221441467056474], frame="base", q=[0, -1.5707963249999999, 0, -1.5707963249999999, 0, 0])
 # Start of Align to Plane
 ###
 # Align to plane will touch up a plane by moving the robot into contact with the table or part in several locations to determine its orientation. Afterwards the robot will orient its tool to the plane.
