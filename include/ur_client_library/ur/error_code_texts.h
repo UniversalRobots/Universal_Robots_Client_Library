@@ -38,7 +38,7 @@
  * or directly:
  *   scripts/generate_error_codes.py --overlay scripts/error_code_overrides.json --output <this-file>
  *
- * Source: UR ErrorCodes JSON v42.1.0
+ * Source: UR ErrorCodes JSON v42.45.3
  */
 //----------------------------------------------------------------------
 
@@ -54,7 +54,7 @@ namespace primary_interface
 {
 
 /// Version of the UR ErrorCodes JSON this header was generated from.
-constexpr std::string_view ERROR_CODE_JSON_VERSION = "42.1.0";
+constexpr std::string_view ERROR_CODE_JSON_VERSION = "42.45.3";
 
 /// Returns a static map from packed (code, arg) keys to human-readable
 /// error texts sourced from the UR ErrorCodes JSON.
@@ -620,6 +620,7 @@ inline const std::unordered_map<uint64_t, const char*>& getErrorCodeTexts()
     { UINT64_C(0x000000E0FFFFFFFF), "{string}" },  // C224 no arg
     { UINT64_C(0x000000E1FFFFFFFF), "Logic Program '{string}' is not in running state." },  // C225 no arg
     { UINT64_C(0x000000E2FFFFFFFF), "A fault was triggered (for test purposes only)" },  // C226 no arg
+    { UINT64_C(0x000000E3FFFFFFFF), "Control attempted from a source not in the active control station ({string})" },  // C227 no arg
     { UINT64_C(0x0000010300000000), "Filesystem-related issue: Critical error" },  // C259 arg=0
     { UINT64_C(0x0000010300000050), "Filesystem-related issue" },  // C259 arg=80
     { UINT64_C(0x0000010300000059), "Filesystem-related issue: Failed to create a file with ID {unsigned}" },  // C259 arg=89
@@ -646,6 +647,10 @@ inline const std::unordered_map<uint64_t, const char*>& getErrorCodeTexts()
     { UINT64_C(0x0000010500000026), "Temperature Sensor: PSU PFC circuit temperature is too low: {float} Celsius" },  // C261 arg=38
     { UINT64_C(0x0000010500000027), "Temperature Sensor: PSU PFC circuit temperature is too low: {float} Celsius" },  // C261 arg=39
     { UINT64_C(0x0000010500000028), "Temperature Sensor: PSU PFC circuit temperature changed more than allowed: {float} Celsius" },  // C261 arg=40
+    { UINT64_C(0x0000010500000029), "Temperature Sensor: Ambient temperature on the Power Board changed more than allowed: {float} Celsius" },  // C261 arg=41
+    { UINT64_C(0x000001050000002A), "Temperature Sensor: The ambient temperature on the Power Board is too high: {float} Celsius" },  // C261 arg=42
+    { UINT64_C(0x000001050000002B), "Temperature Sensor: The ambient temperature on the Power Board is too low: {float} Celsius" },  // C261 arg=43
+    { UINT64_C(0x000001050000002C), "Temperature Sensor: Gear temperature reading unavailable" },  // C261 arg=44
     { UINT64_C(0x0000010600000000), "Communication: Critical error" },  // C262 arg=0
     { UINT64_C(0x0000010600000011), "Communication: Failed to communicate with {deviceName} Joint" },  // C262 arg=17
     { UINT64_C(0x0000010600000012), "Communication: Failed to communicate with TOOL" },  // C262 arg=18
@@ -662,6 +667,7 @@ inline const std::unordered_map<uint64_t, const char*>& getErrorCodeTexts()
     { UINT64_C(0x0000010700000026), "Motor Encoder: Time sanity check failed, difference is too great: {float}" },  // C263 arg=38
     { UINT64_C(0x0000010700000027), "Motor Encoder: The motor encoder data CRC was invalid" },  // C263 arg=39
     { UINT64_C(0x0000010700000029), "Motor Encoder: The rate of invalid samples is too high. Debt counter = {unsigned}" },  // C263 arg=41
+    { UINT64_C(0x000001070000002B), "Motor Encoder: The motor encoder could not be identified" },  // C263 arg=43
     { UINT64_C(0x0000010800000000), "Task Manager: Critical error" },  // C264 arg=0
     { UINT64_C(0x0000010800000007), "Task Manager: Start of Cycle pulse was required but did not occur after {unsigned}ms." },  // C264 arg=7
     { UINT64_C(0x0000010800000008), "Task Manager: Systick timer and Start of Cycle pulse was misaligned by {float}us." },  // C264 arg=8
@@ -752,15 +758,13 @@ inline const std::unordered_map<uint64_t, const char*>& getErrorCodeTexts()
     { UINT64_C(0x000001110000003E), "Cross monitoring: Disagreement on joint house temperature" },  // C273 arg=62
     { UINT64_C(0x000001110000003F), "Cross monitoring: Disagreement on the tool safety input" },  // C273 arg=63
     { UINT64_C(0x0000011100000040), "Cross monitoring: One processor entered Critical Fault State" },  // C273 arg=64
-    { UINT64_C(0x0000011100000042), "Cross monitoring: Disagreement on linear velocity" },  // C273 arg=66
-    { UINT64_C(0x0000011100000043), "Cross monitoring: Disagreement on angular velocity" },  // C273 arg=67
-    { UINT64_C(0x0000011100000044), "Cross monitoring: Disagreement on scanner monitoring case for scanner {unsigned}" },  // C273 arg=68
     { UINT64_C(0x0000011100000045), "Cross monitoring: Disagreement on raw current" },  // C273 arg=69
-    { UINT64_C(0x0000011100000046), "Cross monitoring: Safety field configuration CRC disagreement" },  // C273 arg=70
     { UINT64_C(0x0000011100000047), "Cross monitoring: Safety stop flags disagreement" },  // C273 arg=71
+    { UINT64_C(0x0000011100000048), "Cross monitoring: TP connection state disagreement" },  // C273 arg=72
     { UINT64_C(0x0000011200000001), "Control box fan error: Fan is not running" },  // C274 arg=1
     { UINT64_C(0x0000011200000002), "Control box fan error: Monitoring data timed out" },  // C274 arg=2
     { UINT64_C(0x000001130000000C), "Brake Pin: Attempted to update brakepin state machine before it was initialized." },  // C275 arg=12
+    { UINT64_C(0x0000011300000010), "Brake Pin: Brake pin initialization failed" },  // C275 arg=16
     { UINT64_C(0x0000011400000000), "Uart: Critical error" },  // C276 arg=0
     { UINT64_C(0x0000011500000001), "Memory: Failed to allocate memory" },  // C277 arg=1
     { UINT64_C(0x0000011600000000), "Servo: Critical error" },  // C278 arg=0
@@ -775,6 +779,7 @@ inline const std::unordered_map<uint64_t, const char*>& getErrorCodeTexts()
     { UINT64_C(0x0000011900000000), "Robot State Machine: Critical error" },  // C281 arg=0
     { UINT64_C(0x0000011900000003), "Robot State Machine: {deviceName} joint entered the Fault State" },  // C281 arg=3
     { UINT64_C(0x0000011900000004), "Robot State Machine: {deviceName} joint entered the Violation State" },  // C281 arg=4
+    { UINT64_C(0x0000011900000005), "Robot State Machine: Shutdown took too long, robot voltage is {float}" },  // C281 arg=5
     { UINT64_C(0x0000011900000007), "Robot State Machine: Teach Pendant entered the Fault State" },  // C281 arg=7
     { UINT64_C(0x0000011900000008), "Robot State Machine: Teach Pendant entered the Violation State" },  // C281 arg=8
     { UINT64_C(0x0000011900000009), "Robot State Machine: {deviceName} joint moved too far before robot entered RUNNING State" },  // C281 arg=9
@@ -785,6 +790,11 @@ inline const std::unordered_map<uint64_t, const char*>& getErrorCodeTexts()
     { UINT64_C(0x0000011900000012), "Robot State Machine: Not all joints reached parking within the expected time of {unsigned} ms" },  // C281 arg=18
     { UINT64_C(0x0000011900000014), "Robot State Machine: {deviceName} joint entered the Critical Fault State" },  // C281 arg=20
     { UINT64_C(0x0000011900000015), "Robot State Machine: Tool entered the Fault State" },  // C281 arg=21
+    { UINT64_C(0x0000011900000016), "Robot State Machine: {deviceName} joint entered the Fault State" },  // C281 arg=22
+    { UINT64_C(0x0000011900000017), "Robot State Machine: {deviceName} joint entered the Violation State" },  // C281 arg=23
+    { UINT64_C(0x0000011900000018), "Robot State Machine: {deviceName} joint entered the Brake Failure State" },  // C281 arg=24
+    { UINT64_C(0x0000011900000019), "Robot State Machine: {deviceName} joint entered the Critical Fault State" },  // C281 arg=25
+    { UINT64_C(0x000001190000001B), "Robot State Machine: Robot Voltage was present while the robot arm was powered off, robot voltage is {float}" },  // C281 arg=27
     { UINT64_C(0x0000011B00000000), "Safety system: Critical error" },  // C283 arg=0
     { UINT64_C(0x0000011B00000001), "Safety system: Robot is not braking when in Stop Mode" },  // C283 arg=1
     { UINT64_C(0x0000011B00000002), "Safety system: Robot is moving when in Stop Mode" },  // C283 arg=2
@@ -936,24 +946,18 @@ inline const std::unordered_map<uint64_t, const char*>& getErrorCodeTexts()
     { UINT64_C(0x0000011B000000CD), "Safety system: Robot moved with a speed of {float}mm/s at the elbow. This exceeds the manual mode reduced speed limit in the safety settings" },  // C283 arg=205
     { UINT64_C(0x0000011B000000CE), "Safety system: Manual mode high speed output is in an incorrect state" },  // C283 arg=206
     { UINT64_C(0x0000011B000000CF), "Safety system: Manual mode high speed output is in an incorrect state" },  // C283 arg=207
-    { UINT64_C(0x0000011B000000D0), "Safety system: Parking did not begin within the expected time after safety stop" },  // C283 arg=208
     { UINT64_C(0x0000011B000000D2), "Safety system: Wrist position limit exceeded" },  // C283 arg=210
-    { UINT64_C(0x0000011B000000D3), "Safety system: Scanner Front Input disagreement within the safety system" },  // C283 arg=211
-    { UINT64_C(0x0000011B000000D4), "Safety system: Scanner Rear Input disagreement within the safety system" },  // C283 arg=212
     { UINT64_C(0x0000011B000000D5), "Safety system: The freedrive speed configuration must be greater than zero. Actual value is {float}mm/s" },  // C283 arg=213
     { UINT64_C(0x0000011B000000D6), "Safety system: Robot moved with a speed of {float}mm/s at the tool. This exceeds the freedrive speed limit in the safety settings" },  // C283 arg=214
     { UINT64_C(0x0000011B000000D7), "Safety system: Robot moved with a speed of {float}mm/s at the elbow. This exceeds the freedrive speed limit in the safety settings" },  // C283 arg=215
     { UINT64_C(0x0000011B000000D8), "Safety system: The Wrist moved too fast towards a safety plane" },  // C283 arg=216
-    { UINT64_C(0x0000011B000000DC), "Safety system: Invalid monitoring case {unsigned} was requested for the front scanner" },  // C283 arg=220
-    { UINT64_C(0x0000011B000000DD), "Safety system: Invalid monitoring case {unsigned} was requested for the rear scanner" },  // C283 arg=221
-    { UINT64_C(0x0000011B000000DE), "Safety system: The linear velocity of {float} m/s is outside the limits of the active scanner monitoring case" },  // C283 arg=222
-    { UINT64_C(0x0000011B000000DF), "Safety system: The angular velocity of {float} rad/s is outside the limits of the active scanner monitoring case" },  // C283 arg=223
-    { UINT64_C(0x0000011B000000E6), "Safety system: Mismatch on Safety Field Configuration CRC between the safety system and the configuration" },  // C283 arg=230
-    { UINT64_C(0x0000011B000000E7), "Safety system: Audio/visual motion warning violation" },  // C283 arg=231
     { UINT64_C(0x0000011B000000EE), "Safety system: Operational mode disabled is not allowed" },  // C283 arg=238
     { UINT64_C(0x0000011B000000EF), "Safety system: Teach Pendants without a 3-Position Enabling Device are not allowed" },  // C283 arg=239
-    { UINT64_C(0x0000011B000000F0), "Safety system: The robot turned without indicating the turn" },  // C283 arg=240
     { UINT64_C(0x0000011B000000F4), "Safety system: This system does not support hot pluggable teach pendant." },  // C283 arg=244
+    { UINT64_C(0x0000011B000000F5), "Safety system: Cannot initiate teach pendant removal" },  // C283 arg=245
+    { UINT64_C(0x0000011B000000F7), "Safety system: The teach pendant was not removed within the timeout of {float} seconds." },  // C283 arg=247
+    { UINT64_C(0x0000011B000000F8), "Safety system: PSU voltage startup check failed, voltage was {float} V." },  // C283 arg=248
+    { UINT64_C(0x0000011B000000F9), "Safety system: Lost too many Joint safety packages in a row. Diagnostic data: {unsigned}" },  // C283 arg=249
     { UINT64_C(0x0000011C00000000), "Brake Release: Critical error" },  // C284 arg=0
     { UINT64_C(0x0000011C00000015), "Brake Release: Brake release count reached limit" },  // C284 arg=21
     { UINT64_C(0x0000011C00000016), "Brake Release: Brake release count is close to the limit, remaining brake releases: {unsigned}" },  // C284 arg=22
@@ -1011,6 +1015,8 @@ inline const std::unordered_map<uint64_t, const char*>& getErrorCodeTexts()
     { UINT64_C(0x0000012800000024), "Start up check: The device initialization has failed." },  // C296 arg=36
     { UINT64_C(0x0000012800000025), "Start up check: Robot Safe Torque Off Failed during self-diagnostics" },  // C296 arg=37
     { UINT64_C(0x000001280000002C), "Start up check: 24V voltage is not operating at an acceptable level, the actual value is {float}V" },  // C296 arg=44
+    { UINT64_C(0x000001280000002D), "Start up check: Robot Voltage was present during initialization and startup, state {unsigned}" },  // C296 arg=45
+    { UINT64_C(0x000001280000002F), "Start up check: Robot 48V control failed during self-diagnostics" },  // C296 arg=47
     { UINT64_C(0x0000012900000000), "Joint validation: Critical error" },  // C297 arg=0
     { UINT64_C(0x000001290000000B), "Joint validation: The Robot arm does not match the Control Box" },  // C297 arg=11
     { UINT64_C(0x000001290000000D), "Joint validation: Joint type recevied from joint {unsigned} is invalid" },  // C297 arg=13
@@ -1071,9 +1077,13 @@ inline const std::unordered_map<uint64_t, const char*>& getErrorCodeTexts()
     { UINT64_C(0x0000013A00000008), "SPI IO: The configurable safety outputs were not low when expected" },  // C314 arg=8
     { UINT64_C(0x0000013A0000000B), "SPI IO: Configurable IO circuit asserted its alert signal" },  // C314 arg=11
     { UINT64_C(0x0000013A0000000C), "SPI IO: Could not allocate RX and/or TX buffer" },  // C314 arg=12
-    { UINT64_C(0x0000013A0000000D), "SPI IO: Configurable IO circuit reports invalid CRC or clock count error" },  // C314 arg=13
+    { UINT64_C(0x0000013A0000000D), "SPI IO: Analog IO device reports invalid CRC or clock count error" },  // C314 arg=13
     { UINT64_C(0x0000013A00000012), "SPI IO: Timed out while waiting for conversion to complete" },  // C314 arg=18
     { UINT64_C(0x0000013A00000013), "SPI IO: Timed out while waiting for a transaction to complete" },  // C314 arg=19
+    { UINT64_C(0x0000013A00000014), "SPI IO: Could not update digital output state" },  // C314 arg=20
+    { UINT64_C(0x0000013A00000015), "SPI IO: Failed to initialize the analog IO device" },  // C314 arg=21
+    { UINT64_C(0x0000013A00000016), "SPI IO: Failed to communicate with the analog IO device" },  // C314 arg=22
+    { UINT64_C(0x0000013A0000001A), "SPI IO: The analog IO device reported an alert" },  // C314 arg=26
     { UINT64_C(0x0000013B00000000), "Watchdog: Self-test failed" },  // C315 arg=0
     { UINT64_C(0x0000013B00000001), "Watchdog: Verification found an error at index {unsigned}" },  // C315 arg=1
     { UINT64_C(0x0000013B00000002), "Watchdog: Checked in at {float_1_3} ms which is outside the permitted window." },  // C315 arg=2
@@ -1145,6 +1155,8 @@ inline const std::unordered_map<uint64_t, const char*>& getErrorCodeTexts()
     { UINT64_C(0x000001550000005C), "Motor encoder: The encoder reported that it has not performed a self-calibration" },  // C341 arg=92
     { UINT64_C(0x000001550000005F), "Motor encoder: Detailed status error: System error. Malfunction inside the circuitry." },  // C341 arg=95
     { UINT64_C(0x0000015500000060), "Motor encoder: Detailed status error: System error. Inconsistent calibration data detected." },  // C341 arg=96
+    { UINT64_C(0x0000015500000061), "Motor encoder: The motor encoder part number is not recognized" },  // C341 arg=97
+    { UINT64_C(0x0000015500000062), "Motor encoder: Unsupported motor encoder communication protocol version" },  // C341 arg=98
     { UINT64_C(0x0000015600000000), "Motor Parameters: Module initialization error" },  // C342 arg=0
     { UINT64_C(0x0000015600000001), "Motor Parameters: Motor datasheet unavailable" },  // C342 arg=1
     { UINT64_C(0x0000015600000002), "Motor Parameters: Loading of the motor parameters file failed." },  // C342 arg=2
@@ -1169,6 +1181,8 @@ inline const std::unordered_map<uint64_t, const char*>& getErrorCodeTexts()
     { UINT64_C(0x0000015700000030), "Joint Configuration: Failed to determine joint type" },  // C343 arg=48
     { UINT64_C(0x0000015700000032), "Joint Configuration: The loaded firmware is too old to work with the calibration data stored in the joint" },  // C343 arg=50
     { UINT64_C(0x0000015700000033), "Joint Configuration: The loaded firmware is too old to fully utilize the calibration data stored in the joint" },  // C343 arg=51
+    { UINT64_C(0x000001570000003A), "Joint Configuration: Failed to load the motor encoder datasheet" },  // C343 arg=58
+    { UINT64_C(0x000001570000003B), "Joint Configuration: Failed to access the motor encoder datasheet, as the datasheet has not been loaded" },  // C343 arg=59
     { UINT64_C(0x0000015B00000004), "Network Map: More robot cable extenders detected than are supported." },  // C347 arg=4
     { UINT64_C(0x0000015B00000005), "Network Map: The far end of the robot cable extender was not detected." },  // C347 arg=5
     { UINT64_C(0x0000015C00000001), "External Axes Bus: Receive error" },  // C348 arg=1
@@ -1265,6 +1279,7 @@ inline const std::unordered_map<uint64_t, const char*>& getErrorCodeTexts()
     { UINT64_C(0x0000016300000022), "Safety API: The received hash does not match the hash from the installation" },  // C355 arg=34
     { UINT64_C(0x0000016300000023), "Safety API: The identifier is incorrect" },  // C355 arg=35
     { UINT64_C(0x0000016300000024), "Safety API: Validation of crc failed for message ID {unsigned}" },  // C355 arg=36
+    { UINT64_C(0x0000016300000028), "Safety API: Safety API is not supported on this control box" },  // C355 arg=40
     { UINT64_C(0x0000016500000000), "Too high static load on {deviceName}: Payload CoG is outside reach of robot" },  // C357 arg=0
     { UINT64_C(0x0000016500000001), "Too high static load on {deviceName}: Reorientation of tool causes load on joint to be too high" },  // C357 arg=1
     { UINT64_C(0x0000016700000000), "Report system: Missing violation handler" },  // C359 arg=0
@@ -1306,25 +1321,25 @@ inline const std::unordered_map<uint64_t, const char*>& getErrorCodeTexts()
     { UINT64_C(0x000001700000000E), "Power Supply Unit: Input protection active" },  // C368 arg=14
     { UINT64_C(0x000001700000000F), "Power Supply Unit: 12V fault active" },  // C368 arg=15
     { UINT64_C(0x0000017000000010), "Power Supply Unit: Communication fault active" },  // C368 arg=16
+    { UINT64_C(0x0000017000000011), "Power Supply Unit: 12V undervoltage protection active" },  // C368 arg=17
+    { UINT64_C(0x0000017000000012), "Power Supply Unit: 12V overvoltage protection active" },  // C368 arg=18
+    { UINT64_C(0x0000017000000013), "Power Supply Unit: 24V undervoltage protection active" },  // C368 arg=19
+    { UINT64_C(0x0000017000000014), "Power Supply Unit: 24V overvoltage protection active" },  // C368 arg=20
+    { UINT64_C(0x0000017000000015), "Power Supply Unit: 48V undervoltage protection active" },  // C368 arg=21
+    { UINT64_C(0x0000017000000016), "Power Supply Unit: 48V overvoltage protection active" },  // C368 arg=22
+    { UINT64_C(0x0000017000000017), "Power Supply Unit: 48V overload protection active" },  // C368 arg=23
+    { UINT64_C(0x0000017000000018), "Power Supply Unit: 48V temperature protection active" },  // C368 arg=24
+    { UINT64_C(0x0000017000000019), "Power Supply Unit: 24V temperature protection active" },  // C368 arg=25
+    { UINT64_C(0x000001700000001A), "Power Supply Unit: PFC temperature protection active" },  // C368 arg=26
+    { UINT64_C(0x000001700000001C), "Power Supply Unit: Unknown model" },  // C368 arg=28
     { UINT64_C(0x0000017200000000), "Ethernet MDIO: When communicating with a an ethernet PHY, the command has timed out. command: {hex}" },  // C370 arg=0
     { UINT64_C(0x0000017300000000), "End of Arm Ethernet: Unable to read status from the End of Arm Ethernet" },  // C371 arg=0
     { UINT64_C(0x0000017300000003), "End of Arm Ethernet: Unable to establish link to the Control Box" },  // C371 arg=3
     { UINT64_C(0x0000017300000004), "End of Arm Ethernet: Unable to establish link to the Tool" },  // C371 arg=4
     { UINT64_C(0x0000017300000005), "End of Arm Ethernet: Validation of PHY device with ID: {hex} failed" },  // C371 arg=5
-    { UINT64_C(0x0000017500000000), "Power Interface Board: Failed to initialize the monitor sensors" },  // C373 arg=0
-    { UINT64_C(0x0000017500000001), "Power Interface Board: Failed to initialize the battery interface sensor" },  // C373 arg=1
-    { UINT64_C(0x0000017500000002), "Power Interface Board: Failed to read data from the battery interface sensor" },  // C373 arg=2
-    { UINT64_C(0x0000017500000003), "Power Interface Board: Failed to read data from the monitor sensors" },  // C373 arg=3
-    { UINT64_C(0x0000017500000004), "Power Interface Board: Power Interface Board revision invalid" },  // C373 arg=4
-    { UINT64_C(0x0000017500000005), "Power Interface Board: Power Interface Board revision {unsigned} is not supported" },  // C373 arg=5
-    { UINT64_C(0x0000017700000000), "Motor encoder: Critical error" },  // C375 arg=0
-    { UINT64_C(0x0000017900000000), "Charging system: The motors are active while charging is enabled" },  // C377 arg=0
     { UINT64_C(0x0000017A00000000), "Robot Cable: Failed to measure the robot cable resistance, current too low during measurement" },  // C378 arg=0
     { UINT64_C(0x0000017A00000001), "Robot Cable: The measured robot cable resistance of {float} Ohm is too high" },  // C378 arg=1
     { UINT64_C(0x0000017A00000002), "Robot Cable: The maximum allowed robot cable resistance is {float} Ohm" },  // C378 arg=2
-    { UINT64_C(0x0000017B00000001), "Robot powered off: Robot power button being pressed" },  // C379 arg=1
-    { UINT64_C(0x0000017B00000002), "Robot powered off: PC S5 indicating shutdown" },  // C379 arg=2
-    { UINT64_C(0x0000017B00000003), "Robot powered off: Robot powered off." },  // C379 arg=3
     { UINT64_C(0x00000190FFFFFFFF), "Elbow position close to safety plane limits" },  // C400 no arg
     { UINT64_C(0x00000191FFFFFFFF), "Exceeding user safety settings for stopping time" },  // C401 no arg
     { UINT64_C(0x00000192FFFFFFFF), "Exceeding user safety settings for stopping distance" },  // C402 no arg
@@ -1341,10 +1356,6 @@ inline const std::unordered_map<uint64_t, const char*>& getErrorCodeTexts()
     { UINT64_C(0x000001C300000009), "Tool Power Sensor: Too many failing M8 digital output low side sensor readings in a row" },  // C451 arg=9
     { UINT64_C(0x000001C30000000B), "Tool Power Sensor: Failed to initialize the tool power sensor chip" },  // C451 arg=11
     { UINT64_C(0x000001C30000000D), "Tool Power Sensor: Too many failing power sensor readings in a row" },  // C451 arg=13
-    { UINT64_C(0x000001C500000002), "SCB IMU: Unable to validate the IMU type, received type {hex}" },  // C453 arg=2
-    { UINT64_C(0x000001C500000003), "SCB IMU: Unable to initialize the IMU" },  // C453 arg=3
-    { UINT64_C(0x000001C500000004), "SCB IMU: Timeout while waiting for new IMU data" },  // C453 arg=4
-    { UINT64_C(0x000001C500000005), "SCB IMU: Failed to start SPI transfer for the IMU" },  // C453 arg=5
     { UINT64_C(0x000001F400000013), "Self-test step: Awaiting acceptance started" },  // C500 arg=19
     { UINT64_C(0x0000020E00000000), "Node ID: Index/node id {unsigned} is not within the range for a joint." },  // C526 arg=0
     { UINT64_C(0x0000020E00000001), "Node ID: Node {unsigned} is not a joint." },  // C526 arg=1
@@ -1361,8 +1372,8 @@ inline const std::unordered_map<uint64_t, const char*>& getErrorCodeTexts()
     { UINT64_C(0x000002E40000000F), "Hardware monitoring: The {float}A current draw of the robot is outside the allowed range." },  // C740 arg=15
     { UINT64_C(0x000002E400000014), "Hardware monitoring: 24V IO voltage is outside of the allowed range: {float}V" },  // C740 arg=20
     { UINT64_C(0x000002E400000015), "Hardware monitoring: 24V IO current is outside of the allowed range: {float}A" },  // C740 arg=21
-    { UINT64_C(0x000002E400000018), "Hardware monitoring: The left Three-Position Enabling button is inconsistent" },  // C740 arg=24
-    { UINT64_C(0x000002E400000019), "Hardware monitoring: The right Three-Position Enabling button is inconsistent" },  // C740 arg=25
+    { UINT64_C(0x000002E400000018), "Hardware monitoring: The left Three-Position Enabling button signals are inconsistent" },  // C740 arg=24
+    { UINT64_C(0x000002E400000019), "Hardware monitoring: The right Three-Position Enabling button signals are inconsistent" },  // C740 arg=25
     { UINT64_C(0x000002E40000001C), "Hardware monitoring: uA's 3V3voltage ADC ref is outside of the allowed range: {float}" },  // C740 arg=28
     { UINT64_C(0x000002E40000001D), "Hardware monitoring: The solenoid driver curcuit encountered an error condition" },  // C740 arg=29
     { UINT64_C(0x000002E40000001E), "Hardware monitoring: The brake solenoid could not be detected" },  // C740 arg=30
@@ -1388,19 +1399,13 @@ inline const std::unordered_map<uint64_t, const char*>& getErrorCodeTexts()
     { UINT64_C(0x000002E400000034), "Hardware monitoring: PSU AC power is outside of the allowed range: {float} W" },  // C740 arg=52
     { UINT64_C(0x000002E400000035), "Hardware monitoring: PSU temperature is outside of the allowed range: {float} degrees C" },  // C740 arg=53
     { UINT64_C(0x000002E400000036), "Hardware monitoring: The PCB type: {unsigned} is unsupported by the SW Version." },  // C740 arg=54
-    { UINT64_C(0x000002E400000037), "Hardware monitoring: Vin on the Power Interface Board is outside of the allowed range: {float} V" },  // C740 arg=55
-    { UINT64_C(0x000002E400000038), "Hardware monitoring: 5V on the Power Interface Board is outside of the allowed range: {float} V" },  // C740 arg=56
-    { UINT64_C(0x000002E400000039), "Hardware monitoring: 5VA on the Power Interface Board is outside of the allowed range: {float} V" },  // C740 arg=57
-    { UINT64_C(0x000002E40000003A), "Hardware monitoring: 3V3A on the Power Interface Board is outside of the allowed range: {float} V" },  // C740 arg=58
-    { UINT64_C(0x000002E40000003B), "Hardware monitoring: 2V5 reference on the Power Interface Board is outside of the allowed range: {float} V" },  // C740 arg=59
-    { UINT64_C(0x000002E40000003C), "Hardware monitoring: 2V5 ISO reference on the Power Interface Board is outside of the allowed range: {float} V" },  // C740 arg=60
-    { UINT64_C(0x000002E40000003D), "Hardware monitoring: 24V ISO on the Power Interface Board is outside of the allowed range: {float} V" },  // C740 arg=61
-    { UINT64_C(0x000002E40000003E), "Hardware monitoring: Battery interface voltage on the Power Interface Board is outside of the allowed range: {float} V" },  // C740 arg=62
     { UINT64_C(0x000002E40000003F), "Hardware monitoring: 12VB voltage on the Power Control Board is outside of the allowed range: {float}" },  // C740 arg=63
     { UINT64_C(0x000002E400000040), "Hardware monitoring: 5VB voltage on the Power Control Board is outside of the allowed range: {float}" },  // C740 arg=64
     { UINT64_C(0x000002E400000041), "Hardware monitoring: 3V3B voltage on the Power Control Board is outside of the allowed range: {float}" },  // C740 arg=65
     { UINT64_C(0x000002E400000042), "Hardware monitoring: 48V voltage on the Power Control Board is outside of the allowed range: {float}" },  // C740 arg=66
+    { UINT64_C(0x000002E400000057), "Hardware monitoring: 12V supply voltage on the Power Control Board is outside of the allowed range: {float}" },  // C740 arg=87
     { UINT64_C(0x000002E500000002), "Hardware general information: The hardware is not supported by this software version" },  // C741 arg=2
+    { UINT64_C(0x000002E500000003), "Hardware general information: The PCB revision is not supported by this software version, revision: {unsigned}" },  // C741 arg=3
     { UINT64_C(0x000002E600000001), "Control Box temperature: The temperature of {signed} \302\260C is close to the limit" },  // C742 arg=1
     { UINT64_C(0x000002E600000002), "Control Box temperature: The temperature of {signed} \302\260C is above the limit" },  // C742 arg=2
     { UINT64_C(0x000002E700000000), "External Axes: Velocity limit for the external axis at index {unsigned} was exceeded" },  // C743 arg=0
@@ -1433,6 +1438,7 @@ inline const std::unordered_map<uint64_t, const char*>& getErrorCodeTexts()
     { UINT64_C(0x000002ED0000001E), "Digital output: Could not update digital output state" },  // C749 arg=30
     { UINT64_C(0x000002ED0000001F), "Digital output: Failed to update digital output state" },  // C749 arg=31
     { UINT64_C(0x000002ED00000020), "Digital output: Unexpected transfer size {unsigned} when updating digital output" },  // C749 arg=32
+    { UINT64_C(0x000002ED00000021), "Digital output: Digital output not initialized" },  // C749 arg=33
   };
   // clang-format on
   return error_code_map;
