@@ -345,27 +345,32 @@ TEST_F(UrDriverTest, set_tcp_offset)
   vector6d_t tcp_offset = { 0.1, 0.2, 0.3, 0.4, 0.5, 0.6 };
   ASSERT_TRUE(g_my_robot->getUrDriver()->setTcpOffset(tcp_offset));
 
-  rtde_interface::DataPackage data_pkg(g_my_robot->getUrDriver()->getRTDEOutputRecipe());
-  vector6d_t tcp_offset_received;
-  for (int i = 0; i < 10; ++i)
-  {
-    ASSERT_TRUE(g_my_robot->getUrDriver()->getDataPackage(data_pkg));
-
-    data_pkg.getData("tcp_offset", tcp_offset_received);
-    if (tcp_offset_received == tcp_offset)
+  auto check_tcp_offset = [&](const vector6d_t& offset) {
+    rtde_interface::DataPackage data_pkg(g_my_robot->getUrDriver()->getRTDEOutputRecipe());
+    vector6d_t tcp_offset_received;
+    for (int i = 0; i < 10; ++i)
     {
-      break;
+      ASSERT_TRUE(g_my_robot->getUrDriver()->getDataPackage(data_pkg));
+
+      data_pkg.getData("tcp_offset", tcp_offset_received);
+      if (tcp_offset_received == offset)
+      {
+        break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(2));
-  }
-  g_my_robot->getUrDriver()->getDataPackage(data_pkg);
-  for (unsigned int i = 0; i < tcp_offset.size(); ++i)
-  {
-    EXPECT_DOUBLE_EQ(tcp_offset_received[i], tcp_offset[i]);
-  }
+    g_my_robot->getUrDriver()->getDataPackage(data_pkg);
+    for (unsigned int i = 0; i < offset.size(); ++i)
+    {
+      EXPECT_DOUBLE_EQ(tcp_offset_received[i], offset[i]);
+    }
+  };
+
+  check_tcp_offset(tcp_offset);
 
   // reset the tcp offset to avoid affecting other tests
   ASSERT_TRUE(g_my_robot->getUrDriver()->setTcpOffset({ 0, 0, 0, 0, 0, 0 }));
+  check_tcp_offset(vector6d_t({ 0, 0, 0, 0, 0, 0 }));
 
   // Stop program on robot
   g_my_robot->getUrDriver()->stopControl();
