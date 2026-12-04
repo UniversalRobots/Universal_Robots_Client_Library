@@ -37,7 +37,6 @@ jobs:
         ROS_DISTRO:
           - NAME: humble
           - NAME: jazzy
-          - NAME: kilted
           - NAME: rolling
 
     steps:
