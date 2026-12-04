@@ -47,7 +47,14 @@ public:
   {
   }
 
-  virtual void connectionCallback(const socket_t filedescriptor)
+  ~TestableReverseInterface() override
+  {
+    // connected is written from the callback overrides and is destroyed before ~ReverseInterface()
+    // joins the worker. Stop the worker while that member is still alive.
+    server_.shutdown();
+  }
+
+  virtual void connectionCallback(const socket_t filedescriptor) override
   {
     control::ReverseInterface::connectionCallback(filedescriptor);
     connected = true;
@@ -55,7 +62,7 @@ public:
     g_connection_condition.notify_one();
   }
 
-  virtual void disconnectionCallback(const socket_t filedescriptor)
+  virtual void disconnectionCallback(const socket_t filedescriptor) override
   {
     URCL_LOG_DEBUG("There are %zu disconnection callbacks registered.", disconnect_callbacks_.size());
     control::ReverseInterface::disconnectionCallback(filedescriptor);

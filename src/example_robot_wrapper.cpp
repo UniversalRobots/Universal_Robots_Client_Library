@@ -30,17 +30,30 @@
 
 #include <ur_client_library/example_robot_wrapper.h>
 #include <iostream>
+#include <condition_variable>
+#include <mutex>
 #include "ur_client_library/exceptions.h"
 #include "ur_client_library/log.h"
 #include "ur_client_library/ur/version_information.h"
 
 namespace urcl
 {
+struct ExampleRobotWrapper::ProgramState
+{
+  bool running = false;
+  std::condition_variable running_cv;
+  std::condition_variable not_running_cv;
+  std::mutex running_mutex;
+  std::mutex not_running_mutex;
+};
+
 ExampleRobotWrapper::ExampleRobotWrapper(const std::string& robot_ip, const std::string& output_recipe_file,
                                          const std::string& input_recipe_file, const bool headless_mode,
                                          const std::string& autostart_program, const std::string& script_file,
                                          const std::string& reverse_ip)
-  : headless_mode_(headless_mode), autostart_program_(autostart_program)
+  : program_state_(std::make_shared<ProgramState>())
+  , headless_mode_(headless_mode)
+  , autostart_program_(autostart_program)
 {
   UrDriverConfiguration driver_config;
   driver_config.robot_ip = robot_ip;
@@ -48,8 +61,9 @@ ExampleRobotWrapper::ExampleRobotWrapper(const std::string& robot_ip, const std:
   driver_config.script_file = script_file;
   driver_config.output_recipe_file = output_recipe_file;
   driver_config.input_recipe_file = input_recipe_file;
-  driver_config.handle_program_state =
-      std::bind(&ExampleRobotWrapper::handleRobotProgramState, this, std::placeholders::_1);
+  driver_config.handle_program_state = [state = program_state_](bool running) {
+    handleRobotProgramState(state, running);
+  };
   driver_config.headless_mode = headless_mode;
   initInternal(driver_config);
 }
@@ -58,7 +72,9 @@ ExampleRobotWrapper::ExampleRobotWrapper(const std::string& robot_ip, const std:
                                          const std::vector<std::string> input_recipe, const bool headless_mode,
                                          const std::string& autostart_program, const std::string& script_file,
                                          const std::string& reverse_ip)
-  : headless_mode_(headless_mode), autostart_program_(autostart_program)
+  : program_state_(std::make_shared<ProgramState>())
+  , headless_mode_(headless_mode)
+  , autostart_program_(autostart_program)
 {
   UrDriverConfiguration driver_config;
   driver_config.robot_ip = robot_ip;
@@ -66,8 +82,9 @@ ExampleRobotWrapper::ExampleRobotWrapper(const std::string& robot_ip, const std:
   driver_config.script_file = script_file;
   driver_config.output_recipe = output_recipe;
   driver_config.input_recipe = input_recipe;
-  driver_config.handle_program_state =
-      std::bind(&ExampleRobotWrapper::handleRobotProgramState, this, std::placeholders::_1);
+  driver_config.handle_program_state = [state = program_state_](bool running) {
+    handleRobotProgramState(state, running);
+  };
   driver_config.headless_mode = headless_mode;
   initInternal(driver_config);
 }
@@ -122,6 +139,10 @@ void ExampleRobotWrapper::initInternal(const UrDriverConfiguration& driver_confi
 
 ExampleRobotWrapper::~ExampleRobotWrapper()
 {
+  // When this is the last owner, ~UrDriver() joins the reverse-interface worker, which can still
+  // call the program-state callback. That callback holds program_state_ itself, and so does a
+  // caller that kept the driver, so neither path uses members of this wrapper.
+  ur_driver_.reset();
 }
 
 bool ExampleRobotWrapper::clearProtectiveStop()
@@ -234,23 +255,23 @@ bool ExampleRobotWrapper::initializeRobotWithPrimaryClient()
   return true;
 }
 
-void ExampleRobotWrapper::handleRobotProgramState(bool program_running)
+void ExampleRobotWrapper::handleRobotProgramState(const std::shared_ptr<ProgramState>& state, bool program_running)
 {
   if (program_running)
   {
     // Print the text in green so we see it better
     std::cout << "\033[1;32mRobot control program is running and connected to the driver\033[0m\n" << std::endl;
-    std::lock_guard<std::mutex> lk(program_running_mutex_);
-    program_running_ = program_running;
-    program_running_cv_.notify_one();
+    std::lock_guard<std::mutex> lk(state->running_mutex);
+    state->running = program_running;
+    state->running_cv.notify_one();
   }
   else
   {
     // Print the text in yellow to indicate the robot is connected but the control program is not (yet) running
     std::cout << "\033[1;33mRobot should be connected - Control program not running yet\033[0m\n" << std::endl;
-    std::lock_guard<std::mutex> lk(program_not_running_mutex_);
-    program_running_ = program_running;
-    program_not_running_cv_.notify_one();
+    std::lock_guard<std::mutex> lk(state->not_running_mutex);
+    state->running = program_running;
+    state->not_running_cv.notify_one();
   }
 }
 
@@ -265,9 +286,9 @@ void ExampleRobotWrapper::startRTDECommununication(const bool consume_data)
 
 bool ExampleRobotWrapper::waitForProgramRunning(int milliseconds)
 {
-  std::unique_lock<std::mutex> lk(program_running_mutex_);
-  if (program_running_cv_.wait_for(lk, std::chrono::milliseconds(milliseconds)) == std::cv_status::no_timeout ||
-      program_running_ == true)
+  std::unique_lock<std::mutex> lk(program_state_->running_mutex);
+  if (program_state_->running_cv.wait_for(lk, std::chrono::milliseconds(milliseconds)) == std::cv_status::no_timeout ||
+      program_state_->running == true)
   {
     return true;
   }
@@ -276,9 +297,10 @@ bool ExampleRobotWrapper::waitForProgramRunning(int milliseconds)
 
 bool ExampleRobotWrapper::waitForProgramNotRunning(int milliseconds)
 {
-  std::unique_lock<std::mutex> lk(program_not_running_mutex_);
-  if (program_not_running_cv_.wait_for(lk, std::chrono::milliseconds(milliseconds)) == std::cv_status::no_timeout ||
-      program_running_ == false)
+  std::unique_lock<std::mutex> lk(program_state_->not_running_mutex);
+  if (program_state_->not_running_cv.wait_for(lk, std::chrono::milliseconds(milliseconds)) ==
+          std::cv_status::no_timeout ||
+      program_state_->running == false)
   {
     return true;
   }
@@ -318,7 +340,7 @@ bool ExampleRobotWrapper::isHealthy() const
     URCL_LOG_ERROR("Robot is not initialized");
     return false;
   }
-  if (!program_running_)
+  if (!program_state_->running)
   {
     URCL_LOG_ERROR("Robot program is not running");
     return false;
