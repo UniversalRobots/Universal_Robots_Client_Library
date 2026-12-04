@@ -208,6 +208,53 @@ TEST_F(UrDriverToolVoltageTest, startup_program_sets_t2_voltage_on_flange_v2)
   EXPECT_TRUE(waitForReceived("set_power_output(\"T2_V\", 48)"));
 }
 
+// Each configured T0 voltage is rendered as its own set_tool_voltage() line. 0 V is a real setting
+// and must still appear; only an unset voltage is left out.
+TEST_F(UrDriverToolVoltageTest, startup_program_sets_the_configured_tool_voltage)
+{
+  for (const ToolVoltage voltage : T0_TOOL_VOLTAGES)
+  {
+    const std::string line = "set_tool_voltage(" + toString(voltage) + ")";
+    SCOPED_TRACE(line);
+
+    startServers(ToolFlangeType::V2);
+    auto tool_comm_setup = std::make_unique<ToolCommSetup>();
+    tool_comm_setup->setToolVoltage(voltage);
+    startDriver(std::move(tool_comm_setup));
+
+    EXPECT_TRUE(waitForReceived(line));
+    for (const ToolVoltage other : T0_TOOL_VOLTAGES)
+    {
+      if (other == voltage)
+      {
+        continue;
+      }
+      EXPECT_EQ(received().find("set_tool_voltage(" + toString(other) + ")"), std::string::npos);
+    }
+
+    driver_.reset();
+    stopSendingConfigurationData();
+    primary_server_.reset();
+    rtde_server_.reset();
+    clearReceived();
+  }
+}
+
+TEST_F(UrDriverToolVoltageTest, startup_program_leaves_t0_alone_when_not_set)
+{
+  startServers(ToolFlangeType::V2);
+  auto tool_comm_setup = std::make_unique<ToolCommSetup>();
+
+  startDriver(std::move(tool_comm_setup));
+
+  ASSERT_TRUE(waitForReceived("set_tool_communication("));
+  // The program's script command handler sets T0 from a variable, so only look for literal voltages.
+  for (const char* voltage : { "0", "12", "24" })
+  {
+    EXPECT_EQ(received().find(std::string("set_tool_voltage(") + voltage + ")"), std::string::npos);
+  }
+}
+
 TEST_F(UrDriverToolVoltageTest, startup_program_leaves_t2_alone_when_not_set)
 {
   startServers(ToolFlangeType::V2);
