@@ -32,6 +32,7 @@
 
 #include <stdexcept>
 
+#include <ur_client_library/helpers.h>
 #include <ur_client_library/ur/tool_communication.h>
 
 using namespace urcl;
@@ -55,12 +56,16 @@ TEST(ToolCommSetupTest, set_tool_voltage_accepts_t0_voltages)
   for (const ToolVoltage voltage : T0_TOOL_VOLTAGES)
   {
     EXPECT_NO_THROW(setup.setToolVoltage(voltage));
+    EXPECT_EQ(setup.getToolVoltageT0(), voltage);
+    EXPECT_TRUE(setup.isToolVoltageSet());
+    URCL_SILENCE_DEPRECATED_BEGIN
     EXPECT_EQ(setup.getToolVoltage(), voltage);
+    URCL_SILENCE_DEPRECATED_END
   }
 }
 
-// UrDriver renders the stored voltage as set_tool_voltage() for connector T0 at startup, so a voltage T0 does not
-// support must never be stored.
+// UrDriver renders a stored voltage as set_tool_voltage() for connector T0 at startup, so a voltage T0 does not
+// support must never be stored. An unset voltage is left out of the script.
 TEST(ToolCommSetupTest, set_tool_voltage_rejects_voltages_t0_does_not_support)
 {
   ToolCommSetup setup;
@@ -85,7 +90,20 @@ TEST(ToolCommSetupTest, set_tool_voltage_rejects_voltages_t0_does_not_support)
     EXPECT_EQ(std::string(error.what()),
               toolVoltageNotAllowedMessage("tool", static_cast<ToolVoltage>(5), T0_TOOL_VOLTAGES));
   }
+  EXPECT_EQ(setup.getToolVoltageT0(), ToolVoltage::_24V);
+  URCL_SILENCE_DEPRECATED_BEGIN
   EXPECT_EQ(setup.getToolVoltage(), ToolVoltage::_24V);
+  URCL_SILENCE_DEPRECATED_END
+}
+
+TEST(ToolCommSetupTest, tool_voltage_is_unset_by_default)
+{
+  ToolCommSetup setup;
+  EXPECT_FALSE(setup.isToolVoltageSet());
+  EXPECT_FALSE(setup.getToolVoltageT0().has_value());
+  URCL_SILENCE_DEPRECATED_BEGIN
+  EXPECT_EQ(setup.getToolVoltage(), ToolVoltage::OFF);
+  URCL_SILENCE_DEPRECATED_END
 }
 
 TEST(ToolCommSetupTest, tool_voltage_t2_is_unset_by_default)

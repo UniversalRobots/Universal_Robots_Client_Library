@@ -32,7 +32,13 @@ T0 -- M8 I/O 8-pin (CB3, e-Series, UR-Series and g-Series)
 - Digital outputs ``T0_DO0``, ``T0_DO1``.
 - Analog inputs ``T0_AI0``, ``T0_AI1``.
 - Tool power output ``T0_V``: 0, 12 or 24 V.
-- Library: ``setToolVoltage()``, ``RTDEWriter::sendToolDigitalOutput()`` with pins 0-1.
+- Library:
+
+  - ``setToolVoltage()`` while a program is running.
+    At startup, ``ToolCommSetup::setToolVoltage()`` writes ``set_tool_voltage()`` into
+    the control program. If it has not been called, that line is left out and connector T0 stays
+    unchanged.
+  - ``RTDEWriter::sendToolDigitalOutput()`` with pins 0-1.
 
 T1 -- Smart Panel pogo-pin connector (g-Series only)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -47,7 +53,9 @@ T2 -- M8 Power 4-pin (g-Series only)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - Power output only, ``T2_V``: 0, 24 or 48 V.
-- Library: ``setToolVoltageT2()``, requires PolyScope X 10.15.0 or later.
+- Library: ``setToolVoltageT2()`` while a program is running. Requires PolyScope X 10.15.0 or later.
+  At startup, ``ToolCommSetup::setToolVoltageT2()`` writes the voltage into the control program. If
+  it has not been called, connector T2 stays unchanged.
 
 T3 -- Industrial Ethernet (g-Series only)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

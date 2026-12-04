@@ -192,16 +192,44 @@ public:
    * \brief Setup the tool voltage on connector T0 that will be configured on the robot. This will not immediately
    * change values on the robot, it will only be stored inside the ToolCommSetup object.
    *
+   * If it is not set, the startup program does not call set_tool_voltage() and leaves connector T0 unchanged.
+   *
    * \param tool_voltage must be one of \ref T0_TOOL_VOLTAGES or an exception will be thrown.
    */
   void setToolVoltage(const ToolVoltage tool_voltage);
 
   /*!
-   * \brief Return the tool voltage currently stored
+   * \brief Return the tool voltage on connector T0 currently stored, or no value if it has not been set.
+   *
+   * The startup program calls set_tool_voltage() only when this has a value.
    */
-  ToolVoltage getToolVoltage() const
+  std::optional<ToolVoltage> getToolVoltageT0() const
   {
     return tool_voltage_;
+  }
+
+  /*!
+   * \brief Return the tool voltage on connector T0 currently stored.
+   *
+   * \deprecated Returns \ref ToolVoltage::OFF when no voltage has been set, which does not distinguish an unset
+   * voltage from an explicit 0 V. Use \ref getToolVoltageT0() instead. This function will be removed in May 2027.
+   */
+  [[deprecated("Returns ToolVoltage::OFF when no voltage has been set, which does not distinguish an unset voltage "
+               "from an explicit 0 V. Use getToolVoltageT0() instead.")]]
+  ToolVoltage getToolVoltage() const
+  {
+    return tool_voltage_.value_or(ToolVoltage::OFF);
+  }
+
+  /*!
+   * \brief Whether \ref setToolVoltage() has been called.
+   *
+   * The startup program calls set_tool_voltage() only when this is true. Equivalent to
+   * \ref getToolVoltageT0() having a value.
+   */
+  bool isToolVoltageSet() const
+  {
+    return tool_voltage_.has_value();
   }
 
   /*!
@@ -318,7 +346,7 @@ private:
                                                 static_cast<uint32_t>(2e6),
                                                 static_cast<uint32_t>(5e6) };
 
-  ToolVoltage tool_voltage_;
+  std::optional<ToolVoltage> tool_voltage_;
   std::optional<ToolVoltage> tool_voltage_t2_;
   Parity parity_;
   uint32_t baud_rate_;
