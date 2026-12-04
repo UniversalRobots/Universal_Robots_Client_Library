@@ -118,6 +118,7 @@ protected:
   {
     if (script_command_interface_->clientConnected() == true)
     {
+      script_command_interface_->setTcpOffset({ 0, 0, 0, 0, 0, 0 });
       client_->close();
       waitForClientConnection(false);
     }

@@ -70,6 +70,9 @@ help()
                    Set to \"DISABLED\" to disable port forwarding."
   echo "    -a <args>      Extra docker run options, split on whitespace. For example
                    \"-v /tmp/data:/data -e FOO=bar\". Appended before the image name."
+  echo "    -e <KEY=VALUE> Extra environment variable forwarded to the container.
+                   Repeat to set more than one. Example:
+                     -e CB_TYPE=CB7 -e TF_TYPE_CONTROLLER=TF_V2"
   echo "    -h             Print this Help."
   echo
 }
@@ -88,6 +91,8 @@ PROGRAM_STORAGE_ARG=""
 CITADEL_DB_STORAGE_ARG=""
 URCAP_STORAGE_ARG=""
 DETACHED=false
+# KEY=VALUE pairs forwarded to the container with docker -e. Filled by -e.
+EXTRA_DOCKER_ENV=()
 
 verlte()
 {
@@ -146,11 +151,14 @@ strip_robot_model()
 {
   local robot_model=$1
   local robot_series=$2
-  if [[ "$robot_series" == "cb3" ]]; then
+  if [[ "$robot_model" = @(ur10g-1750|ur17g-1300|ur18g-950) ]]; then
+    # URSim expects the series letter to stay lowercase: UR10g-1750, UR17g-1300, UR18g-950.
+    ROBOT_MODEL="UR${robot_model:2}"
+  elif [[ "$robot_series" == "cb3" ]]; then
     ROBOT_MODEL=${robot_model^^}
   else
     ROBOT_MODEL=${robot_model^^}
-    # UR8LONG, UR15, UR18, UR20, UR30 and g-Series models need no further adjustment
+    # UR8LONG, UR15, UR18, UR20 and UR30 need no further adjustment
     if [[ "$robot_model" = @(ur3e|ur5e|ur10e|ur16e) ]]; then
       ROBOT_MODEL=$(echo "${ROBOT_MODEL:0:$((${#ROBOT_MODEL}-1))}")
     elif [[ "$robot_model" = @(ur7e|ur12e) ]]; then
@@ -465,7 +473,8 @@ post_setup_polyscopex()
 }
 
 parse_arguments(){
-  while getopts ":hm:v:p:c:u:i:f:n:r:I:a:dt" option; do
+  EXTRA_DOCKER_ENV=()
+  while getopts ":hm:v:p:c:u:i:f:e:n:r:I:a:dt" option; do
     case $option in
       h) # display Help
         help
@@ -493,6 +502,13 @@ parse_arguments(){
         ;;
       a) # additional docker run options
         DOCKER_ARGS=${OPTARG}
+        ;;
+      e) # extra container environment variable
+        if [[ ! "$OPTARG" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
+          echo "Error: -e expects KEY=VALUE. Given: $OPTARG"
+          exit 1
+        fi
+        EXTRA_DOCKER_ENV+=("$OPTARG")
         ;;
       n) # container_name
         CONTAINER_NAME=${OPTARG}
@@ -710,6 +726,10 @@ main() {
     read -r -a port_forwarding_args <<< "$PORT_FORWARDING"
     docker_args+=("${port_forwarding_args[@]}")
   fi
+  local env_pair
+  for env_pair in "${EXTRA_DOCKER_ENV[@]}"; do
+    docker_args+=(-e "$env_pair")
+  done
   if [[ -n "$DOCKER_ARGS" ]]; then
     local -a extra_docker_args
     read -r -a extra_docker_args <<< "${DOCKER_ARGS//$'\n'/ }"
