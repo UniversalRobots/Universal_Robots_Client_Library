@@ -418,17 +418,37 @@ jobs:
           - ROBOT_MODEL: 'ur30'
             URSIM_VERSION: '10.12.1'
             PROGRAM_FOLDER: 'tests/resources/dockerursim/programs/polyscopex'
+          # The image enumerates CB5 and tool flange V1 unless CB_TYPE and TF_TYPE_CONTROLLER are set.
+          - ROBOT_MODEL: 'ur10g-1750'
+            URSIM_VERSION: '10.15.0'
+            PROGRAM_FOLDER: 'tests/resources/dockerursim/programs/polyscopex'
+            EXTRA_DOCKER_ENV: 'CB_TYPE=CB7 TF_TYPE_CONTROLLER=TF_V2'
+          - ROBOT_MODEL: 'ur17g-1300'
+            URSIM_VERSION: '10.15.0'
+            PROGRAM_FOLDER: 'tests/resources/dockerursim/programs/polyscopex'
+            EXTRA_DOCKER_ENV: 'CB_TYPE=CB7 TF_TYPE_CONTROLLER=TF_V2'
+          - ROBOT_MODEL: 'ur18g-950'
+            URSIM_VERSION: '10.15.0'
+            PROGRAM_FOLDER: 'tests/resources/dockerursim/programs/polyscopex'
+            EXTRA_DOCKER_ENV: 'CB_TYPE=CB7 TF_TYPE_CONTROLLER=TF_V2'
 
     steps:
       - uses: actions/checkout@v7
       - name: start ursim
         run: |
-          scripts/start_ursim.sh -m $ROBOT_MODEL -v $URSIM_VERSION -p $PROGRAM_FOLDER -d -f DISABLED
+          EXTRA_ENV_ARGS=()
+          if [ -n "$EXTRA_DOCKER_ENV" ]; then
+            for pair in $EXTRA_DOCKER_ENV; do
+              EXTRA_ENV_ARGS+=(-e "$pair")
+            done
+          fi
+          scripts/start_ursim.sh -m $ROBOT_MODEL -v $URSIM_VERSION -p $PROGRAM_FOLDER "${EXTRA_ENV_ARGS[@]}" -d -f DISABLED
         env:
           DOCKER_RUN_OPTS: --network ursim_net
           ROBOT_MODEL: ${{matrix.env.ROBOT_MODEL}}
           URSIM_VERSION: ${{matrix.env.URSIM_VERSION}}
           PROGRAM_FOLDER: ${{matrix.env.PROGRAM_FOLDER}}
+          EXTRA_DOCKER_ENV: ${{matrix.env.EXTRA_DOCKER_ENV || ''}}
       - name: Download CMake build archive
         uses: actions/download-artifact@v8
         with:
