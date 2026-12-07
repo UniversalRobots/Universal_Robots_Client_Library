@@ -43,7 +43,8 @@ help()
   echo
   echo "Syntax: `basename "$0"` [-m|s|h]"
   echo "options:"
-  echo "    -m <model>     Robot model. One of [ur3, ur3e, ur5, ur5e, ur7e, ur8long, ur10e, ur12e, ur16e, ur15, ur18, ur20, ur30, ur10g-1750, ur17g-1300, ur18g-950]. Defaults to ur5e."
+  echo "    -m <model>     Robot model. One of [ur3, ur3e, ur5, ur5e, ur7e, ur8long, ur10e, ur12e, ur16e, ur15, ur18, ur20, ur30, ur10g-1750, ur17g-1300, ur18g-950].
+                   The short names ur10g, ur17g and ur18g are also accepted. Defaults to ur5e."
   echo "    -v <version>   URSim version that should be used.
                    See https://hub.docker.com/r/universalrobots/ursim_e-series/tags
                    for available versions. Defaults to 'latest'"
@@ -472,6 +473,19 @@ post_setup_polyscopex()
   fi
 }
 
+# Replace a short model name with the full model name, e.g. ur17g -> ur17g-1300. Other names are
+# returned unchanged.
+# $1 robot model e.g. ur17g
+expand_robot_model()
+{
+  case $1 in
+    ur10g) echo "ur10g-1750" ;;
+    ur17g) echo "ur17g-1300" ;;
+    ur18g) echo "ur18g-950" ;;
+    *) echo "$1" ;;
+  esac
+}
+
 parse_arguments(){
   EXTRA_DOCKER_ENV=()
   while getopts ":hm:v:p:c:u:i:f:e:n:r:I:a:dt" option; do
@@ -480,7 +494,7 @@ parse_arguments(){
         help
         exit;;
       m) # robot model
-        ROBOT_MODEL=${OPTARG}
+        ROBOT_MODEL=$(expand_robot_model "${OPTARG}")
         ;;
       v) # ursim_version
         URSIM_VERSION=${OPTARG}
@@ -590,6 +604,36 @@ get_version_from_latest()
   fi
 }
 
+# Add container environment variables that a robot model needs. A value given with -e takes
+# precedence over a model default.
+# expects the unstripped model in ROBOT_MODEL, e.g. ur17g-1300
+setup_model_specific_env()
+{
+  local -a model_env=()
+  case $ROBOT_MODEL in
+    ur10g-1750|ur17g-1300|ur18g-950)
+      # G-series arms have a CB7 control box and Tool Flange V2. Without these variables the URSim
+      # image enumerates CB5 and Tool Flange V1.
+      model_env=("CB_TYPE=CB7" "TF_TYPE_CONTROLLER=TF_V2")
+      ;;
+  esac
+
+  local default_pair key existing_pair given
+  for default_pair in "${model_env[@]}"; do
+    key="${default_pair%%=*}"
+    given=false
+    for existing_pair in "${EXTRA_DOCKER_ENV[@]}"; do
+      if [[ "${existing_pair%%=*}" == "$key" ]]; then
+        given=true
+        break
+      fi
+    done
+    if [[ "$given" == false ]]; then
+      EXTRA_DOCKER_ENV+=("$default_pair")
+    fi
+  done
+}
+
 test_input_handling() {
   parse_arguments "$@"
   fill_information
@@ -624,6 +668,7 @@ main() {
   echo "URSIM_VERSION: $URSIM_VERSION"
 
   validate_parameters
+  setup_model_specific_env
 
   URCAP_STORAGE="${PERSISTENT_BASE}/${ROBOT_SERIES}/urcaps"
   PROGRAM_STORAGE="${PERSISTENT_BASE}/${ROBOT_SERIES}/${ROBOT_MODEL}/programs"
