@@ -31,6 +31,7 @@
 #include <gtest/gtest.h>
 
 #include <ur_client_library/primary/primary_client.h>
+#include <ur_client_library/rtde/rtde_client.h>
 #include <ur_client_library/ur/calibration_checker.h>
 #include <chrono>
 #include <memory>
@@ -350,6 +351,45 @@ TEST_F(PrimaryClientTest, test_kinematics_info)
 
   // We should have received a kinematics info package
   EXPECT_NE(kinematics_info, nullptr);
+}
+
+TEST_F(PrimaryClientTest, test_tool_flange_type_matches_rtde_robot_properties)
+{
+  // The RTDE robot properties are the reference for the tool-flange type.
+  ToolFlangeType expected = ToolFlangeType::UNKNOWN;
+  {
+    comm::INotifier rtde_notifier;
+    rtde_interface::RTDEClient rtde_client(g_ROBOT_IP, rtde_notifier, std::vector<std::string>{ "timestamp" },
+                                           std::vector<std::string>{});
+    ASSERT_TRUE(rtde_client.init());
+    const std::optional<rtde_interface::ReadProperties> robot_properties = rtde_client.getRobotProperties();
+    if (robot_properties.has_value())
+    {
+      const std::optional<rtde_interface::ToolFlangeProperty> tool_flange = robot_properties->getToolFlangeType();
+      if (tool_flange.has_value())
+      {
+        expected = tool_flange->type;
+      }
+    }
+  }
+  if (expected == ToolFlangeType::UNKNOWN)
+  {
+    GTEST_SKIP() << "The RTDE robot properties do not report a tool-flange type.";
+  }
+
+  EXPECT_NO_THROW(client_->start());
+  EXPECT_NO_THROW(
+      waitFor([this, expected]() { return client_->getToolFlangeType() == expected; }, std::chrono::seconds(5)))
+      << "The primary interface reports " << toolFlangeTypeString(client_->getToolFlangeType())
+      << ", the RTDE robot properties report " << toolFlangeTypeString(expected);
+
+  // Controllers that add the tool-flange type to ConfigurationData must report the same value there.
+  ASSERT_NO_THROW(waitFor([this]() { return client_->getConfigurationData() != nullptr; }, std::chrono::seconds(2)));
+  std::shared_ptr<primary_interface::ConfigurationData> config_data = client_->getConfigurationData();
+  if (config_data->tool_flange_type_ != ToolFlangeType::UNKNOWN)
+  {
+    EXPECT_EQ(config_data->tool_flange_type_, expected);
+  }
 }
 
 TEST_F(PrimaryClientFakeTest, test_hardware_info_accessors_and_robot_type_fallback)

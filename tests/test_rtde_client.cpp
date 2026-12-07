@@ -535,6 +535,100 @@ TEST_F(RTDEClientTest, write_rtde_data)
   client_->pause();
 }
 
+// Returns the tool-flange type the robot properties report, or UNKNOWN if the robot reports none.
+ToolFlangeType reportedToolFlangeType(const rtde_interface::RTDEClient& client)
+{
+  const std::optional<rtde_interface::ReadProperties> robot_properties = client.getRobotProperties();
+  if (!robot_properties.has_value())
+  {
+    return ToolFlangeType::UNKNOWN;
+  }
+  const std::optional<rtde_interface::ToolFlangeProperty> tool_flange = robot_properties->getToolFlangeType();
+  return tool_flange.has_value() ? tool_flange->type : ToolFlangeType::UNKNOWN;
+}
+
+TEST_F(RTDEClientTest, writer_tool_flange_type_matches_robot_properties)
+{
+  ASSERT_TRUE(client_->init());
+
+  const ToolFlangeType expected = reportedToolFlangeType(*client_);
+  EXPECT_EQ(client_->getWriter().getToolFlangeType(), expected)
+      << "The writer uses " << toolFlangeTypeString(client_->getWriter().getToolFlangeType())
+      << ", the robot properties report " << toolFlangeTypeString(expected);
+
+  if (client_->getWriter().getProtocolVersion() < 3)
+  {
+    // Without RTDE_READ_PROPERTIES there is no tool-flange information.
+    EXPECT_EQ(client_->getWriter().getToolFlangeType(), ToolFlangeType::UNKNOWN);
+  }
+}
+
+TEST_F(RTDEClientTest, tool_digital_output_pin_range_follows_tool_flange)
+{
+  ASSERT_TRUE(client_->init());
+  ASSERT_TRUE(client_->start());
+
+  const ToolFlangeType tool_flange = client_->getWriter().getToolFlangeType();
+  const uint8_t maximum_pin = tool_flange == ToolFlangeType::V2 ? 5 : 1;
+
+  for (uint8_t pin = 0; pin <= maximum_pin; ++pin)
+  {
+    EXPECT_TRUE(client_->getWriter().sendToolDigitalOutput(pin, false))
+        << "Pin " << static_cast<int>(pin) << " must be accepted with tool-flange type "
+        << toolFlangeTypeString(tool_flange);
+  }
+  EXPECT_FALSE(client_->getWriter().sendToolDigitalOutput(maximum_pin + 1, false))
+      << "Pin " << static_cast<int>(maximum_pin + 1) << " must be rejected with tool-flange type "
+      << toolFlangeTypeString(tool_flange);
+
+  client_->pause();
+}
+
+TEST_F(RTDEClientTest, write_tool_digital_outputs)
+{
+  ASSERT_TRUE(client_->init());
+  ASSERT_TRUE(client_->start());
+
+  // actual_digital_output_bits: bits 16-17 are M8 Tool DO0-DO1, bits 18-21 are Smart DO0-DO3 (Tool Flange V2).
+  // Tool digital output pin n is therefore bit 16 + n.
+  const ToolFlangeType tool_flange = client_->getWriter().getToolFlangeType();
+  const uint8_t maximum_pin = tool_flange == ToolFlangeType::V2 ? 5 : 1;
+  const std::chrono::milliseconds read_timeout{ 100 };
+  rtde_interface::DataPackage data_pkg(client_->getOutputRecipe());
+
+  auto tool_output_reaches = [&](const uint8_t pin, const bool value) {
+    try
+    {
+      waitFor(
+          [&]() {
+            uint64_t output_bits = 0;
+            return client_->getDataPackage(data_pkg, read_timeout) &&
+                   data_pkg.getData<uint64_t>("actual_digital_output_bits", output_bits) &&
+                   static_cast<bool>((output_bits >> (16 + pin)) & 1U) == value;
+          },
+          std::chrono::seconds(2));
+      return true;
+    }
+    catch (const TimeoutException&)
+    {
+      return false;
+    }
+  };
+
+  for (uint8_t pin = 0; pin <= maximum_pin; ++pin)
+  {
+    for (const bool value : { true, false })
+    {
+      ASSERT_TRUE(client_->getWriter().sendToolDigitalOutput(pin, value));
+      EXPECT_TRUE(tool_output_reaches(pin, value))
+          << "Tool digital output " << static_cast<int>(pin) << " did not become " << value << " with tool-flange type "
+          << toolFlangeTypeString(tool_flange);
+    }
+  }
+
+  client_->pause();
+}
+
 TEST_F(RTDEClientTest, output_recipe_without_timestamp)
 {
   std::string output_recipe_file = "resources/rtde_output_recipe_without_timestamp.txt";
