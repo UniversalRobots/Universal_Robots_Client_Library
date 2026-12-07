@@ -137,9 +137,11 @@ void UrDriver::init(const UrDriverConfiguration& config)
                                  "the tool communication interface. Please check your configuration.",
                                  VersionInformation::fromString("5.0.0"), robot_version_);
     }
-    begin_replace << "set_tool_voltage("
-                  << static_cast<std::underlying_type<ToolVoltage>::type>(config.tool_comm_setup->getToolVoltage())
-                  << ")\n";
+    const std::optional<ToolVoltage> tool_voltage = config.tool_comm_setup->getToolVoltageT0();
+    if (tool_voltage.has_value())
+    {
+      begin_replace << "set_tool_voltage(" << toUnderlying(*tool_voltage) << ")\n";
+    }
     const std::optional<ToolVoltage> tool_voltage_t2 = config.tool_comm_setup->getToolVoltageT2();
     if (tool_voltage_t2.has_value())
     {

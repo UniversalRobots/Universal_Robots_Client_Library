@@ -66,3 +66,15 @@ If you want to revert to the old behavior, you can call
 
 The ``ReverseInterface`` also received a new slot in the TrajectoryInstructions field. However, this
 will be ignored by older scripts and thus should be backwards-compatible.
+
+Startup tool voltage in 2.18.0
+------------------------------
+
+``ToolCommSetup::getToolVoltage()`` is deprecated and will be removed in the future. It still returns
+``ToolVoltage``, and returns ``ToolVoltage::OFF`` when ``setToolVoltage()`` has not been called.
+Use ``getToolVoltageT0()``, which returns ``std::optional<ToolVoltage>`` and is empty in that case.
+``isToolVoltageSet()`` reports the same distinction.
+
+The startup program calls ``set_tool_voltage()`` only when a T0 voltage has been set. It used to
+always contain ``set_tool_voltage(0)`` because the voltage defaulted to ``ToolVoltage::OFF``. Call
+``setToolVoltage()`` with the desired voltage, including ``ToolVoltage::OFF``, to write that line.

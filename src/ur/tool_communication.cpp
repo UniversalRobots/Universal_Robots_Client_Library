@@ -31,12 +31,7 @@
 namespace urcl
 {
 ToolCommSetup::ToolCommSetup()
-  : tool_voltage_(ToolVoltage::OFF)
-  , parity_(Parity::ODD)
-  , baud_rate_(9600)
-  , stop_bits_(1, 2)
-  , rx_idle_chars_(1.0, 40.0)
-  , tx_idle_chars_(0.0, 40.0)
+  : parity_(Parity::ODD), baud_rate_(9600), stop_bits_(1, 2), rx_idle_chars_(1.0, 40.0), tx_idle_chars_(0.0, 40.0)
 {
 }
 
