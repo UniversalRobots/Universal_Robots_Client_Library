@@ -628,6 +628,42 @@ TEST(UrDriverInitTest, legacy_script_falls_back_to_joint_state_multiplier)
   std::remove(legacy_script_file);
 }
 
+TEST(UrDriverInitTest, tool_comm_setup_with_t2_voltage_requires_flange_v2)
+{
+  // The RTDE robot properties tell whether the robot has Tool Flange V2.
+  ToolFlangeType tool_flange = ToolFlangeType::UNKNOWN;
+  {
+    comm::INotifier notifier;
+    rtde_interface::RTDEClient rtde_client(g_ROBOT_IP, notifier, std::vector<std::string>{ "timestamp" },
+                                           std::vector<std::string>{});
+    ASSERT_TRUE(rtde_client.init());
+    if (rtde_client.getVersion().major < 5)
+    {
+      GTEST_SKIP() << "This robot version does not support the tool communication interface.";
+    }
+    tool_flange = rtde_client.getWriter().getToolFlangeType();
+  }
+
+  UrDriverConfiguration config;
+  config.robot_ip = g_ROBOT_IP;
+  config.input_recipe = INPUT_RECIPE_VECTOR;
+  config.output_recipe = OUTPUT_RECIPE_VECTOR;
+  config.headless_mode = g_HEADLESS;
+  config.script_file = SCRIPT_FILE;
+  config.tool_comm_setup = std::make_unique<ToolCommSetup>();
+  config.tool_comm_setup->setToolVoltageT2(ToolVoltage::_24V);
+
+  if (tool_flange == ToolFlangeType::V2)
+  {
+    EXPECT_NO_THROW(UrDriver ur_driver(config));
+  }
+  else
+  {
+    EXPECT_THROW(UrDriver ur_driver(config), UrException)
+        << "The robot properties report " << toolFlangeTypeString(tool_flange);
+  }
+}
+
 TEST(UrDriverInitTest, script_with_move_ids_placeholder_supports_move_ids)
 {
   UrDriverConfiguration config;
