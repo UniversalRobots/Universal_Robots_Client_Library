@@ -206,6 +206,7 @@ private:
     { "standard_analog_output_0", double() },
     { "standard_analog_output_1", double() },
     { "input_bit_register_65", bool() },
+    { "input_int_register_24", int32_t() },
     { "input_int_register_25", int32_t() },
     { "input_double_register_25", double() },
     { "external_force_torque", vector6d_t() },
@@ -271,6 +272,49 @@ TEST_F(RTDEWriterTest, partial_packages_send_zeros_for_unset_fields)
   EXPECT_EQ(std::get<int32_t>(parsed_data_.at("input_int_register_25")), 0);
   EXPECT_EQ(std::get<vector6d_t>(parsed_data_.at("external_force_torque")), vector6d_t{});
   EXPECT_FALSE(package.isTyped());
+}
+
+TEST_F(RTDEWriterTest, fields_keep_their_value_when_other_fields_are_written)
+{
+  // Regression test for https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/643
+  // with the recipe and the write sequence from the issue. The writer double-buffers its data. A
+  // register written once must keep its value in every following package, regardless of which
+  // buffer the next write lands in.
+  writer_->stop();
+  input_recipe_ = { "input_int_register_24", "input_int_register_25" };
+  writer_->setInputRecipe(input_recipe_);
+  writer_->setRecipeTypes({ DataType::INT32, DataType::INT32 });
+  writer_->init(1);
+
+  ASSERT_TRUE(writer_->sendInputIntRegister(24, 908));
+  ASSERT_TRUE(waitForMessageCallback(1000));
+  ASSERT_EQ(std::get<int32_t>(parsed_data_.at("input_int_register_24")), 908);
+  ASSERT_EQ(std::get<int32_t>(parsed_data_.at("input_int_register_25")), 0);
+
+  for (int32_t i = 1; i <= 4; ++i)
+  {
+    ASSERT_TRUE(writer_->sendInputIntRegister(25, i));
+    ASSERT_TRUE(waitForMessageCallback(1000));
+    EXPECT_EQ(std::get<int32_t>(parsed_data_.at("input_int_register_24")), 908) << "after write " << i;
+    EXPECT_EQ(std::get<int32_t>(parsed_data_.at("input_int_register_25")), i) << "after write " << i;
+  }
+}
+
+TEST_F(RTDEWriterTest, masks_are_cleared_while_values_are_kept)
+{
+  // Related to https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/643: a
+  // mask applies only to the package of the call that set it, while the masked value stays.
+  ASSERT_TRUE(writer_->sendInputIntRegister(25, 908));
+  ASSERT_TRUE(waitForMessageCallback(1000));
+  ASSERT_TRUE(writer_->sendSpeedSlider(0.5));
+  ASSERT_TRUE(waitForMessageCallback(1000));
+  ASSERT_EQ(std::get<uint32_t>(parsed_data_.at("speed_slider_mask")), 1u);
+  ASSERT_TRUE(writer_->sendInputBitRegister(65, true));
+  ASSERT_TRUE(waitForMessageCallback(1000));
+  EXPECT_EQ(std::get<uint32_t>(parsed_data_.at("speed_slider_mask")), 0u);
+  EXPECT_DOUBLE_EQ(std::get<double>(parsed_data_.at("speed_slider_fraction")), 0.5);
+  EXPECT_TRUE(std::get<bool>(parsed_data_.at("input_bit_register_65")));
+  EXPECT_EQ(std::get<int32_t>(parsed_data_.at("input_int_register_25")), 908);
 }
 
 TEST_F(RTDEWriterTest, send_standard_digital_output)
@@ -838,17 +882,18 @@ TEST_F(RTDEWriterTest, typing_and_retyping_initialize_both_send_buffers)
     ASSERT_NO_FATAL_FAILURE(expect_package(package));
   }
 
-  // Reuse both buffers without overwriting the whole package. Masks must have been reset,
-  // while each buffer's distinct non-mask values remain intact.
+  // Reuse both buffers without overwriting the whole package. Masks must have been reset, while
+  // every non-mask value keeps what the last package sent, whichever buffer the write lands in.
+  // See https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/643
+  auto expected = packages.back();
+  ASSERT_TRUE(expected.resetData("speed_slider_mask"));
+  for (const auto& mask : byte_masks)
+  {
+    ASSERT_TRUE(expected.resetData(mask));
+  }
   for (size_t i = 0; i < packages.size(); ++i)
   {
     SCOPED_TRACE(i);
-    auto& expected = packages[i];
-    ASSERT_TRUE(expected.resetData("speed_slider_mask"));
-    for (const auto& mask : byte_masks)
-    {
-      ASSERT_TRUE(expected.resetData(mask));
-    }
     const int32_t value = i == 0 ? -123 : 456;
     ASSERT_TRUE(expected.setData("input_int_register_25", value));
     ASSERT_TRUE(writer_->sendInputIntRegister(25, value));
