@@ -885,20 +885,20 @@ TEST_F(RTDEWriterTest, typing_and_retyping_initialize_both_send_buffers)
   // Reuse both buffers without overwriting the whole package. Masks must have been reset, while
   // every non-mask value keeps what the last package sent, whichever buffer the write lands in.
   // See https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/643
-  auto expected = packages.back();
-  ASSERT_TRUE(expected.resetData("speed_slider_mask"));
+  auto expected_package = packages.back();
+  ASSERT_TRUE(expected_package.resetData("speed_slider_mask"));
   for (const auto& mask : byte_masks)
   {
-    ASSERT_TRUE(expected.resetData(mask));
+    ASSERT_TRUE(expected_package.resetData(mask));
   }
   for (size_t i = 0; i < packages.size(); ++i)
   {
     SCOPED_TRACE(i);
     const int32_t value = i == 0 ? -123 : 456;
-    ASSERT_TRUE(expected.setData("input_int_register_25", value));
+    ASSERT_TRUE(expected_package.setData("input_int_register_25", value));
     ASSERT_TRUE(writer_->sendInputIntRegister(25, value));
     ASSERT_TRUE(waitForMessageCallback(1000));
-    ASSERT_NO_FATAL_FAILURE(expect_package(expected));
+    ASSERT_NO_FATAL_FAILURE(expect_package(expected_package));
   }
 
   writer_->stop();
