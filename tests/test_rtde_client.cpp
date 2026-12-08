@@ -665,18 +665,10 @@ TEST_F(RTDEClientTest, connect_non_running_robot)
 
 TEST_F(RTDEClientTest, check_all_rtde_output_variables_exist)
 {
-  const char* env_var = std::getenv("URSIM_VERSION");
-  if (env_var == nullptr)
+  const char* env_var = std::getenv("CHECK_EXHAUSTIVE_OUTPUT_RECIPE");
+  if (env_var == nullptr || std::string(env_var) != "1")
   {
-    std::cout << "No URSIM_VERSION environment variable set, skipping test." << std::endl;
-    GTEST_SKIP();
-  }
-  const std::string env_ursim_version(env_var);
-
-  if (env_ursim_version != "latest")
-  {
-    std::cout << "Not using the latest URSIM version, skipping test. URSIM_VERSION is set to '" << env_ursim_version
-              << "'" << std::endl;
+    std::cout << "CHECK_EXHAUSTIVE_OUTPUT_RECIPE is not set to 1, skipping test." << std::endl;
     GTEST_SKIP();
   }
 
