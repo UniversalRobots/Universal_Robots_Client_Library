@@ -317,6 +317,40 @@ TEST_F(RTDEWriterTest, masks_are_cleared_while_values_are_kept)
   EXPECT_EQ(std::get<int32_t>(parsed_data_.at("input_int_register_25")), 908);
 }
 
+TEST_F(RTDEWriterTest, data_does_not_leak_across_a_restart)
+{
+  // init() starts a new session with a zero package, also when the types are not applied again.
+  // Neither a mask nor a value written before the restart may be sent after it. init() always
+  // selects the same buffer for storing. After an odd number of sends, that is the buffer that was
+  // sent last, with its masks still set. After an even number, it is the other buffer. So test both.
+  for (const bool even_number_of_sends : { false, true })
+  {
+    SCOPED_TRACE(even_number_of_sends ? "even number of sends" : "odd number of sends");
+    if (even_number_of_sends)
+    {
+      ASSERT_TRUE(writer_->sendInputDoubleRegister(25, 0.75));
+      ASSERT_TRUE(waitForMessageCallback(1000));
+    }
+    ASSERT_TRUE(writer_->sendSpeedSlider(0.5));
+    ASSERT_TRUE(waitForMessageCallback(1000));
+    ASSERT_EQ(std::get<uint32_t>(parsed_data_.at("speed_slider_mask")), 1u);
+
+    writer_->stop();
+    writer_->init(1);
+
+    ASSERT_TRUE(writer_->sendInputIntRegister(25, 1));
+    ASSERT_TRUE(waitForMessageCallback(1000));
+    EXPECT_EQ(std::get<int32_t>(parsed_data_.at("input_int_register_25")), 1);
+    EXPECT_EQ(std::get<uint32_t>(parsed_data_.at("speed_slider_mask")), 0u);
+    EXPECT_DOUBLE_EQ(std::get<double>(parsed_data_.at("speed_slider_fraction")), 0.0);
+    EXPECT_DOUBLE_EQ(std::get<double>(parsed_data_.at("input_double_register_25")), 0.0);
+
+    // Restart once more, so that the next case starts from a fresh session.
+    writer_->stop();
+    writer_->init(1);
+  }
+}
+
 TEST_F(RTDEWriterTest, send_standard_digital_output)
 {
   uint8_t expected_standard_digital_output_mask = 4;

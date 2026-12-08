@@ -175,6 +175,8 @@ void RTDEWriter::init(uint8_t recipe_id)
     }
     data_buffer0_->setRecipeID(recipe_id);
     data_buffer1_->setRecipeID(recipe_id);
+    data_buffer0_->initEmpty();
+    data_buffer1_->initEmpty();
     current_store_buffer_ = data_buffer0_;
     current_send_buffer_ = data_buffer1_;
     recipe_id_ = recipe_id;
