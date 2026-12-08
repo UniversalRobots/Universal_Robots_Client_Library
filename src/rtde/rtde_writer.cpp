@@ -175,6 +175,8 @@ void RTDEWriter::init(uint8_t recipe_id)
     }
     data_buffer0_->setRecipeID(recipe_id);
     data_buffer1_->setRecipeID(recipe_id);
+    data_buffer0_->initEmpty();
+    data_buffer1_->initEmpty();
     current_store_buffer_ = data_buffer0_;
     current_send_buffer_ = data_buffer1_;
     recipe_id_ = recipe_id;
@@ -205,11 +207,15 @@ void RTDEWriter::run()
       if (new_data_available_.load() && running_.load())
       {
         std::swap(current_store_buffer_, current_send_buffer_);
+        // The new store buffer still holds the data from two sends ago. Bring it up to date, so
+        // that every field keeps its last written value. Masks only apply to the package that
+        // set them, so they are cleared in the new store buffer.
+        current_store_buffer_->copyFrom(*current_send_buffer_);
+        resetMasks(current_store_buffer_);
         new_data_available_ = false;
         lock.unlock();
         size = current_send_buffer_->serializePackage(buffer);
         stream_->write(buffer, size, written);
-        resetMasks(current_send_buffer_);
       }
       else
       {
