@@ -29,8 +29,11 @@
 // -- END LICENSE BLOCK ------------------------------------------------
 
 #include <gtest/gtest.h>
+#include <cerrno>
 #include <chrono>
+#include <condition_variable>
 #include <cstddef>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <thread>
@@ -184,6 +187,80 @@ protected:
       done_setting_up_client_ = true;
     }
   };
+
+  // Client whose receive() blocks until the test releases it. With this, a test can change the socket while a read
+  // is pending in receive(), and select what that receive returns.
+  class GatedReceiveClient : public Client
+  {
+  public:
+    using Client::Client;
+
+    // Waits until a read is pending in receive().
+    bool waitForPendingReceive(const std::chrono::milliseconds timeout = std::chrono::seconds(1))
+    {
+      std::unique_lock<std::mutex> lock(mutex_);
+      return cv_.wait_for(lock, timeout, [this]() { return receive_pending_; });
+    }
+
+    // Lets the pending receive return `result`. If `result` is negative, the receive also sets an error that marks
+    // the socket as unusable, as a receive on a closed descriptor does.
+    void releaseReceive(const ssize_t result)
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      result_ = result;
+      released_ = true;
+      cv_.notify_all();
+    }
+
+  protected:
+    ssize_t receive(socket_t /*socket_fd*/, uint8_t* /*buf*/, const size_t /*buf_len*/) override
+    {
+      std::unique_lock<std::mutex> lock(mutex_);
+      receive_pending_ = true;
+      cv_.notify_all();
+      // The timeout only prevents a hang if a test fails before it releases the receive.
+      cv_.wait_for(lock, std::chrono::seconds(5), [this]() { return released_; });
+      if (result_ < 0)
+      {
+#ifdef _WIN32
+        ::WSASetLastError(WSAENOTSOCK);
+#else
+        errno = EBADF;
+#endif
+      }
+      return result_;
+    }
+
+  private:
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    bool receive_pending_ = false;
+    bool released_ = false;
+    ssize_t result_ = -1;
+  };
+
+  // Closes the client while a read is pending in receive(), then lets that receive return `receive_result`.
+  void disconnectDuringPendingRead(const ssize_t receive_result)
+  {
+    GatedReceiveClient client(port_);
+    ASSERT_TRUE(client.connect());
+    ASSERT_TRUE(server_->waitForConnectionCallback());
+
+    bool read_success = true;
+    std::thread read_thread([&client, &read_success]() {
+      uint8_t character;
+      size_t read_chars = 0;
+      read_success = client.read(&character, 1, read_chars);
+    });
+
+    EXPECT_TRUE(client.waitForPendingReceive());
+    client.disconnect();
+    client.releaseReceive(receive_result);
+    read_thread.join();
+
+    EXPECT_FALSE(read_success);
+    EXPECT_EQ(client.getState(), comm::SocketState::Closed);
+  }
 
   std::unique_ptr<TestableTcpServer> server_;
   std::unique_ptr<Client> client_;
@@ -349,32 +426,61 @@ TEST_F(TCPSocketTest, receive_timeout)
   EXPECT_FALSE(client_->read((uint8_t*)&character, 1, read_chars));
 }
 
-TEST_F(TCPSocketTest, disconnect_during_read_keeps_socket_closed)
+TEST_F(TCPSocketTest, failed_pending_read_marks_connection_lost)
 {
-  timeval tv;
-  tv.tv_sec = 1;
-  tv.tv_usec = 0;
-  client_->setReceiveTimeout(tv);
-
-  ASSERT_TRUE(client_->connect());
+  // Makes sure that the gated receive reaches the code that marks a connection lost. Without this, the tests below
+  // could pass for the wrong reason.
+  GatedReceiveClient client(port_);
+  ASSERT_TRUE(client.connect());
   ASSERT_TRUE(server_->waitForConnectionCallback());
 
-  std::atomic<bool> read_started{ false };
   bool read_success = true;
-  std::thread read_thread([this, &read_started, &read_success]() {
-    char character;
+  std::thread read_thread([&client, &read_success]() {
+    uint8_t character;
     size_t read_chars = 0;
-    read_started = true;
-    read_success = client_->read(reinterpret_cast<uint8_t*>(&character), 1, read_chars);
+    read_success = client.read(&character, 1, read_chars);
   });
 
-  EXPECT_NO_THROW(waitFor([&read_started]() { return read_started.load(); }, std::chrono::seconds(1)));
-  std::this_thread::sleep_for(std::chrono::milliseconds(50));
-  client_->disconnect();
+  EXPECT_TRUE(client.waitForPendingReceive());
+  client.releaseReceive(0);
   read_thread.join();
 
   EXPECT_FALSE(read_success);
-  EXPECT_EQ(client_->getState(), comm::SocketState::Closed);
+  EXPECT_EQ(client.getState(), comm::SocketState::LostConnection);
+}
+
+TEST_F(TCPSocketTest, disconnect_during_read_with_peer_shutdown_keeps_socket_closed)
+{
+  disconnectDuringPendingRead(0);
+}
+
+TEST_F(TCPSocketTest, disconnect_during_read_with_receive_error_keeps_socket_closed)
+{
+  disconnectDuringPendingRead(-1);
+}
+
+TEST_F(TCPSocketTest, stale_read_does_not_mark_new_connection_lost)
+{
+  GatedReceiveClient client(port_);
+  ASSERT_TRUE(client.connect());
+  ASSERT_TRUE(server_->waitForConnectionCallback());
+
+  bool read_success = true;
+  std::thread read_thread([&client, &read_success]() {
+    uint8_t character;
+    size_t read_chars = 0;
+    read_success = client.read(&character, 1, read_chars);
+  });
+
+  EXPECT_TRUE(client.waitForPendingReceive());
+  // The read is still pending on the first connection while the client connects again.
+  client.disconnect();
+  EXPECT_TRUE(client.connect());
+  client.releaseReceive(0);
+  read_thread.join();
+
+  EXPECT_FALSE(read_success);
+  EXPECT_EQ(client.getState(), comm::SocketState::Connected);
 }
 
 TEST_F(TCPSocketTest, setup_while_client_is_connected)

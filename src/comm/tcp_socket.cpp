@@ -179,15 +179,23 @@ void TCPSocket::setState(SocketState state)
   }
 }
 
-TCPSocket::StateGeneration TCPSocket::startConnectionAttempt()
+bool TCPSocket::startConnectionAttempt(StateGeneration& connection_attempt)
 {
-  StateGeneration current = state_generation_.load();
-  StateGeneration connecting;
-  do
+  connection_attempt = state_generation_.load();
+  // close() sets the target state to Closed before it changes the state. Thus, if close() runs
+  // concurrently, either this loop sees the stop request, or close() changes the state after this
+  // loop wrote Connecting. A deliberate close can not be replaced by a new connection attempt.
+  while (!isStopRequested())
   {
-    connecting = makeStateGeneration(SocketState::Connecting, current + GENERATION_INCREMENT);
-  } while (!state_generation_.compare_exchange_weak(current, connecting));
-  return connecting;
+    const StateGeneration connecting =
+        makeStateGeneration(SocketState::Connecting, connection_attempt + GENERATION_INCREMENT);
+    if (state_generation_.compare_exchange_weak(connection_attempt, connecting))
+    {
+      connection_attempt = connecting;
+      return true;
+    }
+  }
+  return false;
 }
 
 void TCPSocket::setupOptions()
@@ -301,7 +309,8 @@ bool TCPSocket::setupInternal(const std::string& host, const int port, const siz
   if (stateFrom(connection_attempt) == SocketState::Connected)
     return false;
 
-  connection_attempt = startConnectionAttempt();
+  if (!startConnectionAttempt(connection_attempt))
+    return false;
 
   URCL_LOG_DEBUG("Setting up connection: %s:%d", host.c_str(), port);
 
@@ -438,10 +447,15 @@ bool TCPSocket::reconnect(const std::string& host, const int port, const size_t 
   StateGeneration connection_attempt;
   if (!setupInternal(host, port, max_num_tries, reconnection_time, connection_attempt))
   {
-    // If we failed to reconnect, we need to set the target state back to LostConnection so that
-    StateGeneration expected = connection_attempt;
-    state_generation_.compare_exchange_strong(expected,
-                                              makeStateGeneration(SocketState::LostConnection, connection_attempt));
+    // Only the connection attempt that this call started goes back to LostConnection, so that a
+    // later reconnect() is possible. If setupInternal() did not start an attempt, connection_attempt
+    // is not Connecting. If close() ran during the attempt, the state is not this exact value.
+    if (stateFrom(connection_attempt) == SocketState::Connecting)
+    {
+      StateGeneration expected = connection_attempt;
+      state_generation_.compare_exchange_strong(expected,
+                                                makeStateGeneration(SocketState::LostConnection, connection_attempt));
+    }
     return false;
   }
   return true;
@@ -455,11 +469,11 @@ bool TCPSocket::setTargetStateUnlessStopRequested(SocketState desired)
     return true;  // already tracking target
   }
 
-  // Lock-free compare-and-swap: move state_ to `desired` unless a deliberate disconnect()
-  // (Disconnecting/Disconnected) is in effect. This is not an unbounded spin: each iteration
-  // either succeeds, or observes that another thread changed state_ and re-evaluates. We use
+  // Lock-free compare-and-swap: move target_state_ to `desired` unless a deliberate disconnect()
+  // (target state Closed) is in effect. This is not an unbounded spin: each iteration
+  // either succeeds, or observes that another thread changed target_state_ and re-evaluates. We use
   // compare_exchange_strong so there are no spurious retries; the loop can only re-iterate when a
-  // concurrent writer genuinely changed state_, and the only such writers (a racing disconnect(),
+  // concurrent writer genuinely changed target_state_, and the only such writers (a racing disconnect(),
   // or a paired close()) make a bounded number of writes, so it terminates promptly.
   while (target_state_ != SocketState::Closed)
   {
@@ -468,7 +482,7 @@ bool TCPSocket::setTargetStateUnlessStopRequested(SocketState desired)
       return true;  // successfully moved to `desired`
     }
   }
-  return false;  // a deliberate disconnect() is in effect; state_ left untouched
+  return false;  // a deliberate disconnect() is in effect; target_state_ left untouched
 }
 
 void TCPSocket::close()
@@ -525,11 +539,7 @@ bool TCPSocket::read(uint8_t* buf, const size_t buf_len, size_t& read)
     state_generation_.compare_exchange_strong(expected, makeStateGeneration(SocketState::LostConnection, read_state));
   };
 
-#ifdef _WIN32
-  ssize_t res = ::recv(socket_fd_.get(), reinterpret_cast<char*>(buf), static_cast<const socklen_t>(buf_len), 0);
-#else
-  ssize_t res = ::recv(socket_fd_.get(), buf, buf_len, 0);
-#endif
+  ssize_t res = receive(socket_fd_.get(), buf, buf_len);
 
   if (res == 0)
   {
@@ -557,6 +567,15 @@ bool TCPSocket::read(uint8_t* buf, const size_t buf_len, size_t& read)
 
   read = static_cast<size_t>(res);
   return true;
+}
+
+ssize_t TCPSocket::receive(socket_t socket_fd, uint8_t* buf, const size_t buf_len)
+{
+#ifdef _WIN32
+  return ::recv(socket_fd, reinterpret_cast<char*>(buf), static_cast<const socklen_t>(buf_len), 0);
+#else
+  return ::recv(socket_fd, buf, buf_len, 0);
+#endif
 }
 
 bool TCPSocket::write(const uint8_t* buf, const size_t buf_len, size_t& written)

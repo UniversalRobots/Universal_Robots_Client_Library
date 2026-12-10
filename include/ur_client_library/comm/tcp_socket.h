@@ -85,7 +85,10 @@ private:
     return static_cast<SocketState>(state_generation & STATE_MASK);
   }
   void setState(SocketState state);
-  StateGeneration startConnectionAttempt();
+  // Moves the state to Connecting with a new connection generation and stores that value in
+  // connection_attempt. Returns false without a state change if a deliberate disconnect() is in
+  // effect. In that case, connection_attempt holds the current value, which is not Connecting.
+  bool startConnectionAttempt(StateGeneration& connection_attempt);
 
   // Performs an interruptible, non-blocking connect on an already-created socket.
   // Polls in short slices so that a concurrent disconnect() aborts the attempt
@@ -106,13 +109,28 @@ private:
 
 protected:
   /*!
-   * \brief Atomically moves state_ to `desired`, unless a deliberate disconnect() is in effect.
+   * \brief Atomically moves the target state to `desired`, unless a deliberate disconnect() is in effect.
    *
-   * Returns true if the state was set, false if a deliberate stop is
-   * active (in which case state_ is left untouched). This is how the connect/retry machinery
-   * updates its in-progress state without ever clobbering a teardown signal.
+   * Returns true if the target state was set, false if a deliberate stop is
+   * active (in which case the target state is left untouched). This is how the connect/retry machinery
+   * updates its in-progress target without ever clobbering a teardown signal.
    */
   bool setTargetStateUnlessStopRequested(SocketState desired);
+
+  /*!
+   * \brief Receives data from the socket. read() calls this for each receive.
+   *
+   * The default implementation calls the platform's recv(). Derived classes can override this,
+   * for example to control in a test when a receive returns and what it returns.
+   *
+   * \param socket_fd Socket to receive from
+   * \param buf Buffer to store the received data in
+   * \param buf_len Size of the buffer in bytes
+   *
+   * \returns The number of received bytes, 0 if the peer closed the connection, or -1 on an
+   * error. On an error, errno (WSAGetLastError() on Windows) gives the cause.
+   */
+  virtual ssize_t receive(socket_t socket_fd, uint8_t* buf, const size_t buf_len);
 
   /*!
    * \brief Query whether there has been a deliberate disconnect() request.
