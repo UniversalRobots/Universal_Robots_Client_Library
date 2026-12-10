@@ -657,7 +657,7 @@ void TCPSocket::restoreReceiveTimeout(std::unique_ptr<timeval> timeout) noexcept
     *recv_timeout_ = timeval{ 0, 0 };
   }
 
-  if (state_ == SocketState::Connected)
+  if (getState() == SocketState::Connected)
   {
     applyReceiveTimeoutSilently();
   }
