@@ -3,7 +3,8 @@ repos:
     rev: 'v19.1.5'
     hooks:
       - id: clang-format
-        exclude: ^3rdparty/|tests/resources/dockerursim
+        # The queue headers are vendored from readerwriterqueue and kept as upstream has them.
+        exclude: ^3rdparty/|tests/resources/dockerursim|^include/ur_client_library/queue/
 
   - repo: https://github.com/DavidAnson/markdownlint-cli2
     rev: v0.13.0
