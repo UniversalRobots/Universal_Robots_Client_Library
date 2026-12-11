@@ -881,7 +881,7 @@ DashboardResponse DashboardClientImplX::commandGetProgramList()
   }
   auto json_data = parseRobotApiJson(response.message);
   std::vector<ProgramInformation> programs;
-  for (auto prog : json_data["programs"])
+  for (const auto& prog : json_data["programs"])
   {
     // The Robot API schema declares every field of ProgramInformation except
     // "name" as nullable, so each of them has to be read defensively. Reading
