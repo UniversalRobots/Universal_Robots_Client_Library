@@ -194,8 +194,6 @@ jobs:
           else
             echo "is_polyscopex=false" >> $GITHUB_OUTPUT
           fi
-      - name: setup chrome
-        uses: browser-actions/setup-chrome@v2
       - name: Download CMake build archive
         uses: actions/download-artifact@v8
         with:
@@ -204,21 +202,36 @@ jobs:
         run: tar -xzf build.tar.gz
       - name: Create folder for test artifacts
         run: mkdir -p test_artifacts/screenshots
-      - name: Wait for robot to boot
-        if: ${{ matrix.env.URSIM_VERSION != '10.7.0' }}
-        run: scripts/wait_robot_booted.py 192.168.56.101
-      - name: Access PolyScope
-        if: ${{ steps.check_polyscopex.outputs.is_polyscopex  == 'true' }}
-        run: chrome --no-sandbox --disable-settuid-sandbox --headless=new 192.168.56.101 &
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.x'
       - name: Install Python dependencies
         run: pip install pandas lxml
-      - name: Install Playwright for PolyScope X screenshots
+      - name: Install Playwright for the PolyScope X frontend
         if: ${{ steps.check_polyscopex.outputs.is_polyscopex == 'true' }}
         run: pip install playwright && playwright install chromium
+      - name: Wait for robot to boot
+        if: ${{ matrix.env.URSIM_VERSION != '10.7.0' }}
+        run: scripts/wait_robot_booted.py 192.168.56.101
+      # Keeps the PolyScope X frontend open during the tests. Screenshots of failed tests show this
+      # frontend session. See tests/resources/polyscopex_frontend.py.
+      - name: Open PolyScope X frontend
+        if: ${{ steps.check_polyscopex.outputs.is_polyscopex  == 'true' }}
+        run: |
+          mkdir -p test_artifacts/polyscopex_frontend
+          nohup python3 tests/resources/polyscopex_frontend.py http://192.168.56.101 test_artifacts/polyscopex_frontend \
+            > test_artifacts/polyscopex_frontend/frontend.log 2>&1 &
+          for _ in $(seq 1 120); do
+            if grep -q "PolyScope X frontend is open" test_artifacts/polyscopex_frontend/frontend.log; then
+              cat test_artifacts/polyscopex_frontend/frontend.log
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "The PolyScope X frontend did not open within 120 s"
+          cat test_artifacts/polyscopex_frontend/frontend.log
+          exit 1
       - name: test
         id: test
         run: cd build && ctest --output-on-failure --output-junit junit.xml
