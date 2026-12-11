@@ -614,18 +614,26 @@ static void expectUrException(const std::function<void()>& fn)
   }
 }
 
-TEST_F(DashboardClientImplXMockTest, get_program_list_invalid_entry_throws_ur_exception)
+// The two invalid entries are separate tests: httplib appends a second handler
+// for the same route and keeps dispatching to the first one.
+TEST_F(DashboardClientImplXMockTest, get_program_list_entry_without_name_throws_ur_exception)
 {
-  // Valid JSON, but an entry that breaks the schema: no "name", or a field of
-  // the wrong type. Both must surface as UrException, not as a json exception.
-  for (const std::string body :
-       { R"({"programs":[{"description":"no name"}]})", R"({"programs":[{"name":"p","createdDate":"2026-12-11"}]})" })
-  {
-    SCOPED_TRACE(body);
-    server_.Get(MOCK_PROGRAMS_ENDPOINT,
-                [body](const httplib::Request&, httplib::Response& res) { res.set_content(body, "application/json"); });
-    expectUrException([this]() { impl_->commandGetProgramList(); });
-  }
+  // "name" is the only non-nullable field. A missing name must surface as
+  // UrException, not as a json out_of_range exception.
+  server_.Get(MOCK_PROGRAMS_ENDPOINT, [](const httplib::Request&, httplib::Response& res) {
+    res.set_content(R"({"programs":[{"description":"no name"}]})", "application/json");
+  });
+  expectUrException([this]() { impl_->commandGetProgramList(); });
+}
+
+TEST_F(DashboardClientImplXMockTest, get_program_list_field_of_wrong_type_throws_ur_exception)
+{
+  // A field of the wrong type must surface as UrException, not as a json
+  // type_error.
+  server_.Get(MOCK_PROGRAMS_ENDPOINT, [](const httplib::Request&, httplib::Response& res) {
+    res.set_content(R"({"programs":[{"name":"p","createdDate":"2026-12-11"}]})", "application/json");
+  });
+  expectUrException([this]() { impl_->commandGetProgramList(); });
 }
 
 TEST_F(DashboardClientImplXMockTest, program_state_valid_json)
