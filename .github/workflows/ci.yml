@@ -220,18 +220,31 @@ jobs:
         if: ${{ steps.check_polyscopex.outputs.is_polyscopex  == 'true' }}
         run: |
           mkdir -p test_artifacts/polyscopex_frontend
+          log=test_artifacts/polyscopex_frontend/frontend.log
           nohup python3 tests/resources/polyscopex_frontend.py http://192.168.56.101 test_artifacts/polyscopex_frontend \
-            > test_artifacts/polyscopex_frontend/frontend.log 2>&1 &
-          for _ in $(seq 1 120); do
-            if grep -q "PolyScope X frontend is open" test_artifacts/polyscopex_frontend/frontend.log; then
-              cat test_artifacts/polyscopex_frontend/frontend.log
-              exit 0
+            > "$log" 2>&1 &
+          pid=$!
+          # The script tries to open the URL for up to 120 s, then waits 20 s for the frontend to render.
+          for _ in $(seq 1 180); do
+            if grep -q "PolyScope X frontend is open" "$log"; then
+              break
+            fi
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo "The PolyScope X frontend script stopped"
+              cat "$log"
+              exit 1
             fi
             sleep 1
           done
-          echo "The PolyScope X frontend did not open within 120 s"
-          cat test_artifacts/polyscopex_frontend/frontend.log
-          exit 1
+          cat "$log"
+          if ! grep -q "PolyScope X frontend is open" "$log"; then
+            echo "The PolyScope X frontend did not open within 180 s"
+            exit 1
+          fi
+          # Make sure that screenshots of failed tests show this session and not a new browser.
+          python3 tests/resources/polyscopex_screenshot.py http://192.168.56.101 \
+            test_artifacts/polyscopex_frontend/screenshot_check.png 0 | tee /dev/stderr \
+            | grep -q "Took the screenshot of the open frontend session"
       - name: test
         id: test
         run: cd build && ctest --output-on-failure --output-junit junit.xml

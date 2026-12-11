@@ -56,9 +56,13 @@ def main():
 
     url, output_file, delay_ms = sys.argv[1], sys.argv[2], int(sys.argv[3])
 
+    # CI checks the first message to make sure that screenshots show the open frontend session.
     with sync_playwright() as p:
-        if not screenshot_open_frontend(p, url, output_file):
+        if screenshot_open_frontend(p, url, output_file):
+            print(f"Took the screenshot of the open frontend session: {output_file}")
+        else:
             screenshot_new_browser(p, url, output_file, delay_ms)
+            print(f"No open frontend session found. Took the screenshot in a new browser: {output_file}")
 
 
 if __name__ == "__main__":

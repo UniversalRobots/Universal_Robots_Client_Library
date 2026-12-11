@@ -19,16 +19,35 @@ Usage: polyscopex_frontend.py <url> <output_dir> [cdp_port]
 import os
 import signal
 import sys
+import time
 
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
 STARTUP_DELAY_MS = 20000
 DEFAULT_CDP_PORT = 9222
+# Without a boot wait (e.g. URSim 10.7.0 in CI), the web server can refuse connections at first.
+OPEN_DEADLINE_S = 120
+OPEN_RETRY_INTERVAL_MS = 2000
 
 WEBGL_CHECK = """() => {
   const canvas = document.createElement("canvas");
   return !!(canvas.getContext("webgl2") || canvas.getContext("webgl"));
 }"""
+
+
+def open_url(page, url):
+    """Opens url, and tries again until OPEN_DEADLINE_S if the server is not ready yet."""
+    deadline = time.monotonic() + OPEN_DEADLINE_S
+    while True:
+        try:
+            page.goto(url, wait_until="load")
+            return
+        except PlaywrightError as error:
+            if time.monotonic() >= deadline:
+                raise
+            print(f"Could not open {url} yet, trying again: {error}", flush=True)
+            page.wait_for_timeout(OPEN_RETRY_INTERVAL_MS)
 
 
 def main():
@@ -63,7 +82,7 @@ def main():
             page.on("console", lambda msg: console_log.write(f"{msg.type}: {msg.text}\n"))
             page.on("pageerror", lambda error: console_log.write(f"pageerror: {error}\n"))
 
-            page.goto(url, wait_until="load")
+            open_url(page, url)
             page.wait_for_timeout(STARTUP_DELAY_MS)
             webgl = page.evaluate(WEBGL_CHECK)
             page.screenshot(path=os.path.join(output_dir, "startup.png"))
