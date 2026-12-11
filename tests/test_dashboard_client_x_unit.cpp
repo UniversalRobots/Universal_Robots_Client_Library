@@ -532,6 +532,49 @@ TEST_F(DashboardClientImplXMockTest, get_program_list_null_field_does_not_drop_o
   EXPECT_EQ(programs[1].programState, "DRAFT");
 }
 
+TEST_F(DashboardClientImplXMockTest, get_program_list_tolerates_missing_nullable_fields)
+{
+  // A nullable field may also be left out entirely. The programs are iterated
+  // by const reference, where operator[] on a missing key is undefined
+  // behavior (an assertion failure in debug builds). Missing fields must get
+  // the same defaults as null fields.
+  const std::string body = R"({"programs":[{"name":"only_a_name"}]})";
+  server_.Get(MOCK_PROGRAMS_ENDPOINT,
+              [&body](const httplib::Request&, httplib::Response& res) { res.set_content(body, "application/json"); });
+
+  auto response = impl_->commandGetProgramList();
+  ASSERT_TRUE(response.ok);
+
+  const auto programs = std::get<std::vector<ProgramInformation>>(response.data.at("programs"));
+  ASSERT_EQ(programs.size(), 1u);
+  EXPECT_EQ(programs[0].name, "only_a_name");
+  EXPECT_EQ(programs[0].description, "");
+  EXPECT_EQ(programs[0].createdDate, 0u);
+  EXPECT_EQ(programs[0].lastModifiedDate, 0u);
+  EXPECT_EQ(programs[0].lastSavedDate, 0u);
+  EXPECT_EQ(programs[0].programState, "");
+}
+
+TEST_F(DashboardClientImplXMockTest, get_program_list_survives_deeply_nested_program_entry)
+{
+  // Copying a nlohmann::json value recurses once per nesting level. Copying a
+  // deeply nested program entry while iterating the list overflowed the stack.
+  // Parsing and destroying such a document do not recurse, so the query must
+  // succeed and ignore the unknown nested field.
+  constexpr size_t depth = 200000;
+  const std::string body =
+      R"({"programs":[{"name":"nested_program","extra":)" + std::string(depth, '[') + std::string(depth, ']') + "}]}";
+  server_.Get(MOCK_PROGRAMS_ENDPOINT,
+              [&body](const httplib::Request&, httplib::Response& res) { res.set_content(body, "application/json"); });
+
+  auto response = impl_->commandGetProgramList();
+  ASSERT_TRUE(response.ok);
+
+  const auto programs = std::get<std::vector<ProgramInformation>>(response.data.at("programs"));
+  ASSERT_EQ(programs.size(), 1u);
+  EXPECT_EQ(programs[0].name, "nested_program");
+}
+
 TEST_F(DashboardClientImplXMockTest, get_program_list_empty)
 {
   // A robot with no programs answers with an empty array.

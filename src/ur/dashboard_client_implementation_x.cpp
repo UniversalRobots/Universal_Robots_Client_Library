@@ -93,6 +93,20 @@ json parseRobotApiJson(const std::string& body)
   }
 }
 
+// Read an optional, nullable field from a JSON object. Returns default_value when the key is
+// missing or its value is null. Works on a const object: the const operator[] must not be used
+// for a key that may be missing, as that is undefined behavior.
+template <typename T>
+T getNullableField(const json& object, const std::string& key, const T& default_value)
+{
+  const auto it = object.find(key);
+  if (it == object.end() || it->is_null())
+  {
+    return default_value;
+  }
+  return it->get<T>();
+}
+
 bool containsPathSeparatorOrControlChar(const std::string& name)
 {
   for (const unsigned char c : name)
@@ -886,38 +900,18 @@ DashboardResponse DashboardClientImplX::commandGetProgramList()
     // The Robot API schema declares every field of ProgramInformation except
     // "name" as nullable, so each of them has to be read defensively. Reading
     // a null directly into the constructor's std::string / unsigned int
-    // parameters throws a json type_error and fails the whole query.
-    unsigned int created = 0;
-    if (!prog["createdDate"].is_null())
-    {
-      created = static_cast<unsigned int>(prog["createdDate"]);
-    }
+    // parameters throws a json type_error and fails the whole query. prog is
+    // a const reference (a copy of a deeply nested element would recurse and
+    // could overflow the stack), so a missing key must not be read with
+    // operator[] either.
+    const auto created = getNullableField<unsigned int>(prog, "createdDate", 0);
+    const auto last_modified = getNullableField<unsigned int>(prog, "lastModifiedDate", 0);
+    const auto last_saved = getNullableField<unsigned int>(prog, "lastSavedDate", 0);
+    const auto description = getNullableField<std::string>(prog, "description", "");
+    const auto program_state = getNullableField<std::string>(prog, "programState", "");
 
-    unsigned int last_modified = 0;
-    if (!prog["lastModifiedDate"].is_null())
-    {
-      last_modified = static_cast<unsigned int>(prog["lastModifiedDate"]);
-    }
-
-    unsigned int last_saved = 0;
-    if (!prog["lastSavedDate"].is_null())
-    {
-      last_saved = static_cast<unsigned int>(prog["lastSavedDate"]);
-    }
-
-    std::string description;
-    if (!prog["description"].is_null())
-    {
-      description = prog["description"];
-    }
-
-    std::string program_state;
-    if (!prog["programState"].is_null())
-    {
-      program_state = prog["programState"];
-    }
-
-    ProgramInformation pi(created, description, last_modified, last_saved, prog["name"], program_state);
+    ProgramInformation pi(created, description, last_modified, last_saved, prog.at("name").get<std::string>(),
+                          program_state);
     programs.push_back(pi);
   }
   response.data["programs"] = programs;
