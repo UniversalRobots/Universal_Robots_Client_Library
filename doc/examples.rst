@@ -29,6 +29,7 @@ may be running forever until manually stopped.
    examples/script_sender
    examples/send_script
    examples/spline_example
+   examples/tool_communication_forwarder
    examples/tool_contact_example
    examples/direct_torque_control
    examples/trajectory_point_interface
