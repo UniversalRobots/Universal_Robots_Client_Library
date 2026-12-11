@@ -2,6 +2,36 @@
 Changelog for package ur_client_library
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Update cpp-httplib to version 0.70.0 (`#648 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/648>`_)
+* Fix/avoid stack overflow on nested JSON (`#650 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/650>`_)
+* Fix min PolyScope 5 version for robot properties (`#649 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/649>`_)
+* Change event of create_release workflow to pull_request_target (`#612 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/612>`_)
+* Don't set LostConnection on deliberately closed socket (`#593 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/593>`_)
+* Fix writing of old data in RTDEWriter (`#644 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/644>`_)
+* Fix shutdown race in Interfaces containing a TCPServer (`#632 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/632>`_)
+* chore: update documented RTDE output fields (`#634 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/634>`_)
+* Add model tests for g-series robots (`#642 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/642>`_)
+* Remove ROS Kilted from workflows etc (`#638 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/638>`_)
+* Add integration tests for V2 features (`#641 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/641>`_)
+* Make setting a t0 voltage optional (`#640 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/640>`_)
+* docs: clarify UR Client Library upgrade compatibility (`#637 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/637>`_)
+* [CI] Run integration tests against PolyScope X 10.15.0 (`#602 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/602>`_)
+* Add a scoped receive timeout to TCPSocket (`#628 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/628>`_)
+* Fix VersionInformation ordering for a higher bugfix with a lower build (`#636 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/636>`_)
+* Reduce CI runtime using ccache and path filters (`#635 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/635>`_)
+* Add automated RTDE field updater (`#605 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/605>`_)
+* [CI] Move wait_robot_booted before accessing PolyScope (`#633 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/633>`_)
+* Enable unit tests to run in parallel (`#630 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/630>`_)
+* Update ros industrial ci job (`#631 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/631>`_)
+* Use configurable output bits in RTDE client test (`#626 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/626>`_)
+* Allow more time for the trajectory cancel result in the spline test (`#629 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/629>`_)
+* Pin integration test CI to ubuntu 24.04 (`#627 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/627>`_)
+* Link to ROS_DOCUMENTATION instead of ROS2_DOCUMENTATION (`#625 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/625>`_)
+
+* Contributors: Anupam Mishra, Felix Exner, KGW, Ranjith Guggilla, Rune Søe-Knudsen, URJala, github-actions[bot], guti
+
 2.18.0 (2026-11-16)
 -------------------
 * Hardening the dashboard client (`#622 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/622>`_)
