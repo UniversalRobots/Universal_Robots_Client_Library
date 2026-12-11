@@ -63,6 +63,7 @@ add_library(urcl
     src/ur/dashboard_client_implementation_x.cpp
     src/ur/instruction_executor.cpp
     src/ur/tool_communication.cpp
+    src/ur/tool_communication_forwarder.cpp
     src/ur/robot_receive_timeout.cpp
     src/ur/version_information.cpp
     src/rtde/rtde_writer.cpp
