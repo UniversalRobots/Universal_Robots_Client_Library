@@ -614,6 +614,20 @@ static void expectUrException(const std::function<void()>& fn)
   }
 }
 
+TEST_F(DashboardClientImplXMockTest, get_program_list_invalid_entry_throws_ur_exception)
+{
+  // Valid JSON, but an entry that breaks the schema: no "name", or a field of
+  // the wrong type. Both must surface as UrException, not as a json exception.
+  for (const std::string body :
+       { R"({"programs":[{"description":"no name"}]})", R"({"programs":[{"name":"p","createdDate":"2026-12-11"}]})" })
+  {
+    SCOPED_TRACE(body);
+    server_.Get(MOCK_PROGRAMS_ENDPOINT,
+                [body](const httplib::Request&, httplib::Response& res) { res.set_content(body, "application/json"); });
+    expectUrException([this]() { impl_->commandGetProgramList(); });
+  }
+}
+
 TEST_F(DashboardClientImplXMockTest, program_state_valid_json)
 {
   server_.Get(MOCK_PROGRAM_STATE_ENDPOINT, [](const httplib::Request&, httplib::Response& res) {

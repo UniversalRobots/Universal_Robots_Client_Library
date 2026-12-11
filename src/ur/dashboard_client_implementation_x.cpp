@@ -895,24 +895,24 @@ DashboardResponse DashboardClientImplX::commandGetProgramList()
   }
   auto json_data = parseRobotApiJson(response.message);
   std::vector<ProgramInformation> programs;
-  for (const auto& prog : json_data["programs"])
+  try
   {
-    // The Robot API schema declares every field of ProgramInformation except
-    // "name" as nullable, so each of them has to be read defensively. Reading
-    // a null directly into the constructor's std::string / unsigned int
-    // parameters throws a json type_error and fails the whole query. prog is
-    // a const reference (a copy of a deeply nested element would recurse and
-    // could overflow the stack), so a missing key must not be read with
-    // operator[] either.
-    const auto created = getNullableField<unsigned int>(prog, "createdDate", 0);
-    const auto last_modified = getNullableField<unsigned int>(prog, "lastModifiedDate", 0);
-    const auto last_saved = getNullableField<unsigned int>(prog, "lastSavedDate", 0);
-    const auto description = getNullableField<std::string>(prog, "description", "");
-    const auto program_state = getNullableField<std::string>(prog, "programState", "");
+    for (const auto& prog : json_data["programs"])
+    {
+      const auto created = getNullableField<unsigned int>(prog, "createdDate", 0);
+      const auto last_modified = getNullableField<unsigned int>(prog, "lastModifiedDate", 0);
+      const auto last_saved = getNullableField<unsigned int>(prog, "lastSavedDate", 0);
+      const auto description = getNullableField<std::string>(prog, "description", "");
+      const auto program_state = getNullableField<std::string>(prog, "programState", "");
 
-    ProgramInformation pi(created, description, last_modified, last_saved, prog.at("name").get<std::string>(),
-                          program_state);
-    programs.push_back(pi);
+      ProgramInformation pi(created, description, last_modified, last_saved, prog.at("name").get<std::string>(),
+                            program_state);
+      programs.push_back(pi);
+    }
+  }
+  catch (const json::exception& e)
+  {
+    throw UrException(std::string("Received invalid program list from Robot API: ") + e.what());
   }
   response.data["programs"] = programs;
   return response;
