@@ -2,8 +2,8 @@
 Changelog for package ur_client_library
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+2.19.0 (2026-12-11)
+-------------------
 * Update cpp-httplib to version 0.70.0 (`#648 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/648>`_)
 * Fix/avoid stack overflow on nested JSON (`#650 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/650>`_)
 * Fix min PolyScope 5 version for robot properties (`#649 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/649>`_)
