@@ -21,6 +21,7 @@
 #pragma once
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <string>
 #include <memory>
 
@@ -61,14 +62,33 @@ timeval toTimeval(const std::chrono::microseconds duration);
 class TCPSocket
 {
 private:
+  using StateGeneration = uint64_t;
+  static constexpr StateGeneration STATE_MASK = 0xff;
+  static constexpr StateGeneration GENERATION_INCREMENT = STATE_MASK + 1;
+
   UniqueFd socket_fd_;
-  std::atomic<SocketState> state_;
+  // State and connection generation share one atomic value. This lets a read that failed on an
+  // old connection change only that connection's state, rather than a newly reconnected socket.
+  std::atomic<StateGeneration> state_generation_;
   std::atomic<SocketState> target_state_;
   std::chrono::milliseconds reconnection_time_;
   bool reconnection_time_modified_deprecated_ = false;
   std::atomic<std::chrono::milliseconds> connect_timeout_;
 
   void setupOptions();
+  static constexpr StateGeneration makeStateGeneration(SocketState state, StateGeneration generation = 0)
+  {
+    return (generation & ~STATE_MASK) | static_cast<StateGeneration>(state);
+  }
+  static constexpr SocketState stateFrom(StateGeneration state_generation)
+  {
+    return static_cast<SocketState>(state_generation & STATE_MASK);
+  }
+  void setState(SocketState state);
+  // Moves the state to Connecting with a new connection generation and stores that value in
+  // connection_attempt. Returns false without a state change if a deliberate disconnect() is in
+  // effect. In that case, connection_attempt holds the current value, which is not Connecting.
+  bool startConnectionAttempt(StateGeneration& connection_attempt);
 
   // Performs an interruptible, non-blocking connect on an already-created socket.
   // Polls in short slices so that a concurrent disconnect() aborts the attempt
@@ -78,7 +98,7 @@ private:
                          const std::chrono::steady_clock::time_point deadline, bool& timed_out);
 
   bool setupInternal(const std::string& host, const int port, const size_t max_num_tries,
-                     const std::chrono::milliseconds reconnection_time);
+                     const std::chrono::milliseconds reconnection_time, StateGeneration& connection_attempt);
 
   // Restores a receive timeout saved by ScopedReceiveTimeout. nullptr means that no timeout was set. Neither allocates
   // nor logs, as it runs inside a destructor.
@@ -89,13 +109,28 @@ private:
 
 protected:
   /*!
-   * \brief Atomically moves state_ to `desired`, unless a deliberate disconnect() is in effect.
+   * \brief Atomically moves the target state to `desired`, unless a deliberate disconnect() is in effect.
    *
-   * Returns true if the state was set, false if a deliberate stop is
-   * active (in which case state_ is left untouched). This is how the connect/retry machinery
-   * updates its in-progress state without ever clobbering a teardown signal.
+   * Returns true if the target state was set, false if a deliberate stop is
+   * active (in which case the target state is left untouched). This is how the connect/retry machinery
+   * updates its in-progress target without ever clobbering a teardown signal.
    */
   bool setTargetStateUnlessStopRequested(SocketState desired);
+
+  /*!
+   * \brief Receives data from the socket. read() calls this for each receive.
+   *
+   * The default implementation calls the platform's recv(). Derived classes can override this,
+   * for example to control in a test when a receive returns and what it returns.
+   *
+   * \param socket_fd Socket to receive from
+   * \param buf Buffer to store the received data in
+   * \param buf_len Size of the buffer in bytes
+   *
+   * \returns The number of received bytes, 0 if the peer closed the connection, or -1 on an
+   * error. On an error, errno (WSAGetLastError() on Windows) gives the cause.
+   */
+  virtual ssize_t receive(socket_t socket_fd, uint8_t* buf, const size_t buf_len);
 
   /*!
    * \brief Query whether there has been a deliberate disconnect() request.
@@ -176,7 +211,7 @@ public:
    */
   SocketState getState()
   {
-    return state_;
+    return stateFrom(state_generation_.load());
   }
 
   /*!
