@@ -56,8 +56,10 @@ public:
 
   virtual void connectionCallback(const socket_t filedescriptor) override
   {
-    control::ReverseInterface::connectionCallback(filedescriptor);
+    // Set this before the base class reports the program state: a test that waits for the program
+    // state and then for !connected must not see the old value of the previous connection.
     connected = true;
+    control::ReverseInterface::connectionCallback(filedescriptor);
     std::lock_guard<std::mutex> lk(g_connection_mutex);
     g_connection_condition.notify_one();
   }
