@@ -53,13 +53,13 @@ int main(int argc, char* argv[])
     return 1;
   }
 
-  // The robot properties are first available from software 10.15 (PolyScope X) and 5.26.3 (PolyScope 5).
+  // The robot properties are first available from software 10.15 (PolyScope X) and 5.27.0 (PolyScope 5).
   // Older controllers do not provide any. When getRobotProperties() succeeds, the software version
   // is always there; the other getters depend on the catalog for that version.
   const std::optional<rtde_interface::ReadProperties> properties = client.getRobotProperties();
   if (!properties.has_value())
   {
-    std::cout << "The controller did not provide any robot properties. They require software 10.15 or 5.26.3 "
+    std::cout << "The controller did not provide any robot properties. They require software 10.15 or 5.27.0 "
                  "and newer."
               << std::endl;
     return 0;
