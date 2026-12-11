@@ -1,7 +1,8 @@
 name: Create release
 
 on:
-  pull_request:
+  # pull_request tokens are read-only for fork-based release PRs.
+  pull_request_target:
     types: [closed]
     branches:
       - master
