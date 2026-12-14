@@ -28,6 +28,7 @@
 // POSSIBILITY OF SUCH DAMAGE.
 // -- END LICENSE BLOCK ------------------------------------------------
 
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -704,6 +705,44 @@ TEST_F(DashboardClientImplXMockTest, polyscope_version_malformed_json)
   });
 
   expectUrException([this]() { impl_->commandPolyscopeVersion(); });
+}
+
+// A valid JSON reply without the expected string field must throw UrException, not an
+// nlohmann::json exception that terminates callers which only catch UrException.
+TEST_F(DashboardClientImplXMockTest, getters_throw_ur_exception_on_missing_or_wrong_type_field)
+{
+  using Command = DashboardResponse (DashboardClientImplX::*)();
+  const std::vector<std::pair<std::string, Command>> getters = {
+    { "/system/v1/controlmode", &DashboardClientImplX::commandIsInRemoteControl },
+    { "/versions/v1", &DashboardClientImplX::commandPolyscopeVersion },
+    { "/system/v1/information", &DashboardClientImplX::commandGetRobotModel },
+    { "/system/v1/information", &DashboardClientImplX::commandGetSerialNumber },
+    { "/robotstate/v1/robotmode", &DashboardClientImplX::commandRobotMode },
+    { "/program/v1/loaded", &DashboardClientImplX::commandGetLoadedProgram },
+    { "/robotstate/v1/safetymode", &DashboardClientImplX::commandSafetyMode },
+    { "/program/v1/state", &DashboardClientImplX::commandProgramState },
+    { "/system/v1/operationalmode", &DashboardClientImplX::commandGetOperationalMode },
+  };
+  // Every field these getters read is in the first body, with a number instead of a string.
+  const std::vector<std::string> bodies = {
+    R"({"mode":1,"marketingVersion":1,"robotType":1,"serialNumber":1,"name":1,"state":1})", "{}", "[]", R"("text")"
+  };
+  std::atomic<size_t> body_index{ 0 };  // The server thread reads it.
+  for (const auto& getter : getters)
+  {
+    server_.Get("/universal-robots/robot-api" + getter.first, [&](const httplib::Request&, httplib::Response& res) {
+      res.set_content(bodies[body_index], "application/json");
+    });
+  }
+
+  for (body_index = 0; body_index < bodies.size(); ++body_index)
+  {
+    for (const auto& getter : getters)
+    {
+      SCOPED_TRACE(getter.first + " with body " + bodies[body_index]);
+      expectUrException([&]() { (impl_.get()->*getter.second)(); });
+    }
+  }
 }
 
 TEST_F(DashboardClientImplXMockTest, get_program_list_html_error_body)

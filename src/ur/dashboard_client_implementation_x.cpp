@@ -107,6 +107,18 @@ T getNullableField(const json& object, const std::string& key, const T& default_
   return it->get<T>();
 }
 
+// Read a string field of a Robot API response. A missing field or one of another type throws
+// UrException instead of an nlohmann exception that callers do not expect.
+std::string getStringField(const json& object, const std::string& key)
+{
+  const auto it = object.find(key);
+  if (it == object.end() || !it->is_string())
+  {
+    throw urcl::UrException("Robot API response has no string field '" + key + "'.");
+  }
+  return it->get<std::string>();
+}
+
 bool containsPathSeparatorOrControlChar(const std::string& name)
 {
   for (const unsigned char c : name)
@@ -587,15 +599,9 @@ DashboardResponse DashboardClientImplX::commandIsInRemoteControl()
     return response;
   }
   auto json_data = parseRobotApiJson(response.message);
-  response.data["mode"] = std::string(json_data["mode"]);
-  if (std::string(json_data["mode"]) == "REMOTE")
-  {
-    response.data["remote_control"] = true;
-  }
-  else
-  {
-    response.data["remote_control"] = false;
-  }
+  const std::string mode = getStringField(json_data, "mode");
+  response.data["mode"] = mode;
+  response.data["remote_control"] = mode == "REMOTE";
   return response;
 }
 
@@ -624,7 +630,7 @@ DashboardResponse DashboardClientImplX::commandPolyscopeVersion()
     return response;
   }
   auto json_data = parseRobotApiJson(response.message);
-  response.data["polyscope_version"] = std::string(json_data["marketingVersion"]);
+  response.data["polyscope_version"] = getStringField(json_data, "marketingVersion");
   return response;
 }
 
@@ -638,7 +644,7 @@ DashboardResponse DashboardClientImplX::commandGetRobotModel()
     return response;
   }
   auto json_data = parseRobotApiJson(response.message);
-  response.data["robot_model"] = std::string(json_data["robotType"]);
+  response.data["robot_model"] = getStringField(json_data, "robotType");
   return response;
 }
 
@@ -652,7 +658,7 @@ DashboardResponse DashboardClientImplX::commandGetSerialNumber()
     return response;
   }
   auto json_data = parseRobotApiJson(response.message);
-  response.data["serial_number"] = std::string(json_data["serialNumber"]);
+  response.data["serial_number"] = getStringField(json_data, "serialNumber");
   return response;
 }
 
@@ -665,7 +671,7 @@ DashboardResponse DashboardClientImplX::commandRobotMode()
     return response;
   }
   auto json_data = parseRobotApiJson(response.message);
-  response.data["robot_mode"] = std::string(json_data["mode"]);
+  response.data["robot_mode"] = getStringField(json_data, "mode");
   return response;
 }
 
@@ -678,7 +684,7 @@ DashboardResponse DashboardClientImplX::commandGetLoadedProgram()
     return response;
   }
   auto json_data = parseRobotApiJson(response.message);
-  response.data["program_name"] = std::string(json_data["name"]);
+  response.data["program_name"] = getStringField(json_data, "name");
   return response;
 }
 
@@ -691,7 +697,7 @@ DashboardResponse DashboardClientImplX::commandSafetyMode()
     return response;
   }
   auto json_data = parseRobotApiJson(response.message);
-  response.data["safety_mode"] = std::string(json_data["mode"]);
+  response.data["safety_mode"] = getStringField(json_data, "mode");
   return response;
 }
 
@@ -708,7 +714,7 @@ DashboardResponse DashboardClientImplX::commandProgramState()
     return response;
   }
   auto json_data = parseRobotApiJson(response.message);
-  response.data["program_state"] = std::string(json_data["state"]);
+  response.data["program_state"] = getStringField(json_data, "state");
   return response;
 }
 
@@ -721,7 +727,7 @@ DashboardResponse DashboardClientImplX::commandGetOperationalMode()
     return response;
   }
   auto json_data = parseRobotApiJson(response.message);
-  response.data["operational_mode"] = std::string(json_data["mode"]);
+  response.data["operational_mode"] = getStringField(json_data, "mode");
   return response;
 }
 
