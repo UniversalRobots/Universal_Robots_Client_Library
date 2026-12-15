@@ -1,0 +1,19 @@
+{
+  "activeStation": "TestEnv",
+  "stations": [
+    {
+      "id": "TP",
+      "displayName": "TP",
+      "allowIpA": false,
+      "allowLPC": false,
+      "clients": [{"tp": true}]
+    },
+    {
+      "id": "TestEnv",
+      "displayName": "URSim Remote",
+      "allowIpA": true,
+      "allowLPC": true,
+      "clients": [{"ip": "0.0.0.0/0"}]
+    }
+  ]
+}
