@@ -709,6 +709,7 @@ main() {
     docker_args=(docker run --rm -d
         --net ursim_net --ip "$IP_ADDRESS"
         --privileged
+        -v /var/lib/docker
         -v "${PROGRAM_STORAGE}:/ur/bin/backend/applications"
         -e "ROBOT_TYPE=${ROBOT_MODEL}"
     )
