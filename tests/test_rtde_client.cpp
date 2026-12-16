@@ -40,6 +40,7 @@
 #include "ur_client_library/exceptions.h"
 #include "ur_client_library/helpers.h"
 
+#include <ur_client_library/primary/primary_client.h>
 #include <ur_client_library/rtde/rtde_client.h>
 #include <ur_client_library/ur/version_information.h>
 
@@ -586,6 +587,14 @@ TEST_F(RTDEClientTest, tool_digital_output_pin_range_follows_tool_flange)
 
 TEST_F(RTDEClientTest, write_tool_digital_outputs)
 {
+  // From PolyScope X 10.16 on, the controller applies tool digital outputs only while the robot is powered on.
+  primary_interface::PrimaryClient primary_client(g_ROBOT_IP, notifier_);
+  primary_client.start();
+  ASSERT_NO_THROW(primary_client.commandPowerOn());
+  const RobotMode robot_mode = primary_client.getRobotMode();
+  ASSERT_TRUE(robot_mode == RobotMode::IDLE || robot_mode == RobotMode::RUNNING)
+      << "Robot mode after power on: " << static_cast<int>(robot_mode);
+
   ASSERT_TRUE(client_->init());
   ASSERT_TRUE(client_->start());
 

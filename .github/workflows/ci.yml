@@ -171,6 +171,12 @@ jobs:
             PROGRAM_FOLDER: 'tests/resources/dockerursim/programs/polyscopex/10.15.0/ur17g-1300'
             POLYSCOPE_X_WITH_REMOTE_CONTROL: 'true'
             CITADEL_DB_FOLDER: 'tests/resources/dockerursim/citadelDB/10.15.0'
+          # The SPOC file makes the remote station active, so the robot is in remote control.
+          - ROBOT_MODEL: 'ur7e'
+            URSIM_VERSION: '10.16.0-preview-1'
+            PROGRAM_FOLDER: 'tests/resources/dockerursim/programs/polyscopex/10.16.0/ur7e'
+            POLYSCOPE_X_WITH_REMOTE_CONTROL: 'true'
+            SPOC_FILE: 'tests/resources/dockerursim/spoc.json'
 
     steps:
       - uses: actions/checkout@v7
@@ -180,13 +186,15 @@ jobs:
           if [ -n "$CITADEL_DB_FOLDER" ]; then
             CITADEL_DB_ARG="-c $CITADEL_DB_FOLDER"
           fi
-          scripts/start_ursim.sh -m $ROBOT_MODEL -v $URSIM_VERSION -p $PROGRAM_FOLDER $CITADEL_DB_ARG -d -f DISABLED
+          scripts/start_ursim.sh -m $ROBOT_MODEL -v $URSIM_VERSION -p $PROGRAM_FOLDER $CITADEL_DB_ARG -d -f DISABLED \
+            ${SPOC_FILE:+-a "-v $PWD/$SPOC_FILE:/ur/etc/urcontrol/spoc.json"}
         env:
           DOCKER_RUN_OPTS: --network ursim_net
           ROBOT_MODEL: ${{matrix.env.ROBOT_MODEL}}
           URSIM_VERSION: ${{matrix.env.URSIM_VERSION}}
           PROGRAM_FOLDER: ${{matrix.env.PROGRAM_FOLDER}}
           CITADEL_DB_FOLDER: ${{matrix.env.CITADEL_DB_FOLDER || ''}}
+          SPOC_FILE: ${{matrix.env.SPOC_FILE || ''}}
       - id: check_polyscopex
         run: |
           if [[ "${{matrix.env.URSIM_VERSION}}" == "10."* ]]; then

@@ -446,13 +446,13 @@ post_setup_polyscopex()
   local urcaps_url="${base_url}/universal-robots/urservice/api/v1/urcaps"
 
   echo -ne "Starting URSim. Waiting for UrService to be up..."
-  status_code=$(curl --retry-connrefused -f --write-out "%{http_code}" --silent --output /dev/null "$urcaps_url")
+  status_code=$(curl --retry-connrefused --max-time 5 -f --write-out "%{http_code}" --silent --output /dev/null "$urcaps_url")
 
   until [ "$status_code" == "200" ]
   do
     sleep 1
     echo -ne "."
-    status_code=$(curl --retry-connrefused -f --write-out "%{http_code}" --silent --output /dev/null "$urcaps_url")
+    status_code=$(curl --retry-connrefused --max-time 5 -f --write-out "%{http_code}" --silent --output /dev/null "$urcaps_url")
   done
 
   echo ""; echo "UrService is up"
@@ -709,6 +709,7 @@ main() {
     docker_args=(docker run --rm -d
         --net ursim_net --ip "$IP_ADDRESS"
         --privileged
+        -v /var/lib/docker
         -v "${PROGRAM_STORAGE}:/ur/bin/backend/applications"
         -e "ROBOT_TYPE=${ROBOT_MODEL}"
     )
