@@ -1215,6 +1215,116 @@ stub_docker_port() {
   rm -f "$CURL_LOG"
 }
 
+@test "default network is ursim_net for all series" {
+  for version in 3.14.3 5.21.0 10.7.0; do
+    run main -t -v $version
+    echo "$output"
+    [ $status -eq 0 ]
+    docker_line=$(echo "$output" | tail -n1)
+    [[ "$docker_line" == *"--net ursim_net --ip 192.168.56.101"* ]]
+    [[ "$docker_line" != *"--net host"* ]]
+  done
+}
+
+@test "host network uses --net host without ursim_net for all series" {
+  DOCKER_LOG=$(mktemp)
+  docker() {
+    printf '%s\n' "$*" >> "$DOCKER_LOG"
+    return 1
+  }
+  for version in 3.14.3 5.21.0 10.7.0; do
+    run main -t -H -v $version
+    echo "$output"
+    [ $status -eq 0 ]
+    docker_line=$(echo "$output" | tail -n1)
+    [[ "$docker_line" == *"--net host"* ]]
+    [[ "$docker_line" != *"--ip"* ]]
+    [[ "$docker_line" != *"ursim_net"* ]]
+    [[ ! "$docker_line" =~ $port_forwarding_regex ]]
+  done
+  echo "docker log:"; cat "$DOCKER_LOG"
+  [ -z "$(grep -F "network" "$DOCKER_LOG")" ]
+  rm -f "$DOCKER_LOG"
+}
+
+@test "host network rejects an explicit ip address" {
+  run main -t -H -i 10.0.0.5
+  echo "$output"
+  [ $status -eq 1 ]
+  [[ "$output" == *"-i cannot be combined with -H"* ]]
+}
+
+@test "host network ignores port forwarding with a warning" {
+  run main -t -H -f "-p 1234:1234"
+  echo "$output"
+  [ $status -eq 0 ]
+  [[ "$output" == *"Warning: -f is ignored with -H"* ]]
+  docker_line=$(echo "$output" | tail -n1)
+  [[ "$docker_line" == *"--net host"* ]]
+  [[ "$docker_line" != *"-p 1234:1234"* ]]
+}
+
+@test "host network with disabled port forwarding does not warn" {
+  run main -t -H -f DISABLED
+  echo "$output"
+  [ $status -eq 0 ]
+  [[ "$output" != *"Warning: -f is ignored with -H"* ]]
+  [[ "$output" != *"Port forwarding disabled"* ]]
+}
+
+@test "help documents host network option" {
+  run main -h
+  [ $status -eq 0 ]
+  [[ "$output" == *"-H "* ]]
+  [[ "$output" == *"--net host"* ]]
+}
+
+@test "post_setup_cb3 prints localhost urls in host network mode" {
+  HOST_NETWORK=true
+  IP_ADDRESS="192.168.56.101"
+  CONTAINER_NAME="ursim"
+  docker() { return 1; }
+  run post_setup_cb3
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"http://127.0.0.1:6080/vnc.html"* ]]
+  [[ "$output" == *"127.0.0.1:5900"* ]]
+  [[ "$output" != *"192.168.56.101"* ]]
+  [[ "$output" != *"Docker's bridge network"* ]]
+}
+
+@test "post_setup_polyscopex uses localhost port 80 in host network mode" {
+  HOST_NETWORK=true
+  IP_ADDRESS="192.168.56.101"
+  CONTAINER_NAME="ursim"
+  DOCKER_PORT_MAP='80=127.0.0.1:8000'
+  stub_docker_port
+  get_download_url_urcapx() { URCAPX_VERSION="0.0.0"; URCAPX_DOWNLOAD_URL=""; }
+  CURL_LOG=$(mktemp)
+  curl() {
+    printf '%s\n' "$*" >> "$CURL_LOG"
+    if [[ "$*" == *"--form"* ]]; then
+      return 0
+    fi
+    echo "200"
+  }
+  URCAP_STORAGE=/tmp/ursim-test-urcaps-post-setup
+  mkdir -p "$URCAP_STORAGE"
+  touch "$URCAP_STORAGE/external-control-0.0.0.urcapx"
+  URSIM_VERSION="10.8.0"
+
+  run post_setup_polyscopex
+  echo "$output"
+  echo "curl log:"; cat "$CURL_LOG"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"http://127.0.0.1"* ]]
+  [[ "$output" != *"192.168.56.101"* ]]
+  [[ "$output" != *"Docker's bridge network"* ]]
+  grep -F "http://127.0.0.1/universal-robots/urservice/api/v1/urcaps" "$CURL_LOG"
+  [ -z "$(grep -F ":8000" "$CURL_LOG")" ]
+  rm -f "$CURL_LOG"
+}
+
 @test "default_container_name" {
   run main -t
   echo "$output"

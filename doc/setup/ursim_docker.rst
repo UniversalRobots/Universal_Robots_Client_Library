@@ -157,6 +157,36 @@ turn it off). Examples:
       compiled it yourself, run the ``start_ursim.sh`` script directly from the package's
       ``scripts`` folder.
 
+Host networking
+---------------
+
+With Docker Desktop (for example on macOS) containers run inside a virtual machine, so
+``192.168.56.101`` is not reachable from the host. Published ports make the GUI and the robot
+interfaces reachable, but the robot still cannot connect back to servers running on the host, such as
+the reverse and trajectory interfaces of the client library. Pass ``-H`` to run the container with
+``--net host`` instead:
+
+.. code-block:: bash
+
+   ./scripts/start_ursim.sh -H
+
+In this mode the script does not create or use ``ursim_net`` and the robot is reachable at
+``127.0.0.1``:
+
+* CB3 / PolyScope 5: VNC at `<http://127.0.0.1:6080/vnc.html>`_ or ``127.0.0.1:5900``, robot interfaces
+  on ``127.0.0.1:30001-30004`` and the dashboard server on ``127.0.0.1:29999``
+* PolyScope X: web UI at `<http://127.0.0.1>`_ (port ``80``; the default ``8000`` mapping is not used)
+
+``-i`` cannot be combined with ``-H`` and makes the script exit with an error. ``-f`` is ignored with a
+warning, since all container ports are directly available on the host. URSim's ports must be free on
+the host, and Docker Desktop needs host networking enabled in its settings.
+
+To run the integration tests against a host-networked URSim, configure them with the robot IP:
+
+.. code-block:: bash
+
+   cmake -S . -B build -DINTEGRATION_TESTS=ON -DINTEGRATION_TESTS_ROBOT_IP=127.0.0.1
+
 Using another registry or image
 -------------------------------
 

@@ -31,6 +31,7 @@
 PERSISTENT_BASE="${HOME}/.ursim"
 URCAP_VERSION="latest"
 IP_ADDRESS="192.168.56.101"
+HOST_NETWORK_ADDRESS="127.0.0.1"
 PORT_FORWARDING_WITH_DASHBOARD="-p 30001-30004:30001-30004 -p 29999:29999 -p 127.0.0.1:5900:5900 -p 127.0.0.1:6080:6080"
 PORT_FORWARDING_WITHOUT_DASHBOARD="-p 30001-30004:30001-30004 -p 127.0.0.1:8000:80"
 CONTAINER_NAME="ursim"
@@ -64,6 +65,11 @@ help()
                    -m and -v still select the series, validation, mounts and environment.
                    Takes precedence over -r."
   echo "    -i             IP address the container should get. Defaults to $IP_ADDRESS"
+  echo "    -H             Use the host network (docker run --net host) instead of ursim_net.
+                   The robot is then reachable at $HOST_NETWORK_ADDRESS and can connect back
+                   to servers on the host, e.g. on Docker Desktop / macOS. Cannot be
+                   combined with -i, and -f is ignored. Docker Desktop needs host
+                   networking enabled in its settings. URSim's ports must be free on the host."
   echo "    -d             Detached mode - start in background"
   echo "    -f             Specify port forwarding to use. Defaults to
                      - '$PORT_FORWARDING_WITH_DASHBOARD' (CB3 and PolyScope 5)
@@ -92,6 +98,8 @@ PROGRAM_STORAGE_ARG=""
 CITADEL_DB_STORAGE_ARG=""
 URCAP_STORAGE_ARG=""
 DETACHED=false
+HOST_NETWORK=false
+IP_GIVEN=false
 # KEY=VALUE pairs forwarded to the container with docker -e. Filled by -e.
 EXTRA_DOCKER_ENV=()
 
@@ -318,6 +326,12 @@ get_forwarded_access_endpoint()
 post_setup_cb3()
 {
   echo "Docker URSim is running"
+  if [[ "$HOST_NETWORK" == true ]]; then
+    echo -e "\nURSim uses the host network. To access PolyScope, open the following URL in a web browser."
+    printf "\n\n\thttp://%s:6080/vnc.html\n\n" "$HOST_NETWORK_ADDRESS"
+    printf "\tor connect with a VNC client to %s:5900\n\n" "$HOST_NETWORK_ADDRESS"
+    return 0
+  fi
   echo -e "\nTo access PolyScope, open the following URL in a web browser."
   printf "\n\n\thttp://%s:6080/vnc.html\n\n" "$IP_ADDRESS"
   printf "\tor connect with a VNC client to %s:5900\n\n" "$IP_ADDRESS"
@@ -437,7 +451,10 @@ post_setup_polyscopex()
   # Prefer a published host mapping for HTTP (needed on Docker Desktop / NAT where the
   # container IP is unreachable). Fall back to the container IP when nothing is published.
   local forwarded_endpoint http_host
-  if forwarded_endpoint=$(get_forwarded_access_endpoint 80); then
+  if [[ "$HOST_NETWORK" == true ]]; then
+    forwarded_endpoint=""
+    http_host="$HOST_NETWORK_ADDRESS"
+  elif forwarded_endpoint=$(get_forwarded_access_endpoint 80); then
     http_host="$forwarded_endpoint"
   else
     http_host="$IP_ADDRESS"
@@ -460,6 +477,12 @@ post_setup_polyscopex()
   echo "Installing URCapX $urcapx_file"
   curl --location --request POST  --silent --output /dev/null "$urcaps_url" --form urcapxFile=@"${urcapx_file}"
   echo "";
+
+  if [[ "$HOST_NETWORK" == true ]]; then
+    echo -e "\nURSim uses the host network. To access PolyScopeX, open the following URL in a web browser."
+    printf "\n\n\thttp://%s\n\n" "$HOST_NETWORK_ADDRESS"
+    return 0
+  fi
 
   echo -e "\nTo access PolyScopeX, open the following URL in a web browser."
   printf "\n\n\thttp://%s\n\n" "$IP_ADDRESS"
@@ -488,7 +511,7 @@ expand_robot_model()
 
 parse_arguments(){
   EXTRA_DOCKER_ENV=()
-  while getopts ":hm:v:p:c:u:i:f:e:n:r:I:a:dt" option; do
+  while getopts ":hm:v:p:c:u:i:f:e:n:r:I:a:dtH" option; do
     case $option in
       h) # display Help
         help
@@ -510,6 +533,10 @@ parse_arguments(){
         ;;
       i) # IP address
         IP_ADDRESS=${OPTARG}
+        IP_GIVEN=true
+        ;;
+      H) # host network
+        HOST_NETWORK=true
         ;;
       f) # forward ports
         PORT_FORWARDING=${OPTARG}
@@ -555,6 +582,22 @@ parse_arguments(){
   if [[ -n "$IMAGE_OVERRIDE" && "$REGISTRY_GIVEN" == true ]]; then
     echo "Note: -I takes precedence over -r; using image ${IMAGE_OVERRIDE}."
   fi
+}
+
+# Reject or drop options that do not apply when the container uses the host network.
+# reads HOST_NETWORK, IP_GIVEN, PORT_FORWARDING
+# clears PORT_FORWARDING in host network mode
+check_host_network_options()
+{
+  [[ "$HOST_NETWORK" == true ]] || return 0
+  if [[ "$IP_GIVEN" == true ]]; then
+    echo "Error: -i cannot be combined with -H. With the host network the robot is reachable at ${HOST_NETWORK_ADDRESS}."
+    exit 1
+  fi
+  if [[ -n "$PORT_FORWARDING" && "$PORT_FORWARDING" != "DISABLED" ]]; then
+    echo "Warning: -f is ignored with -H. All container ports are directly available on the host."
+  fi
+  PORT_FORWARDING=""
 }
 
 # Image passed to docker run. An explicit -I override wins. A -r selection is
@@ -649,7 +692,7 @@ test_input_handling() {
 
 main() {
   parse_arguments "$@"
-  
+  check_host_network_options
 
   fill_information
   # An arbitrary -I image has no URSim build_version label we can read this way.
@@ -676,7 +719,7 @@ main() {
 
   strip_robot_model "$ROBOT_MODEL" "$ROBOT_SERIES"
 
-  if [ -z "$PORT_FORWARDING" ]; then
+  if [ -z "$PORT_FORWARDING" ] && [ "$HOST_NETWORK" != true ]; then
     if [ "$ROBOT_SERIES" == "polyscopex" ]; then
       PORT_FORWARDING=$PORT_FORWARDING_WITHOUT_DASHBOARD
     else
@@ -696,18 +739,24 @@ main() {
     URCAP_STORAGE="$URCAP_STORAGE_ARG"
   fi
 
-  # Check whether network already exists
-  if ! docker network inspect ursim_net &> /dev/null; then
-  #if [ $? -ne 0 ]; then
-    echo "Creating ursim_net"
-    docker network create --subnet=192.168.56.0/24 ursim_net
+  local -a net_args
+  if [ "$HOST_NETWORK" = true ]; then
+    net_args=(--net host)
+  else
+    # Check whether network already exists
+    if ! docker network inspect ursim_net &> /dev/null; then
+    #if [ $? -ne 0 ]; then
+      echo "Creating ursim_net"
+      docker network create --subnet=192.168.56.0/24 ursim_net
+    fi
+    net_args=(--net ursim_net --ip "$IP_ADDRESS")
   fi
   if [ "$ROBOT_SERIES" == "polyscopex" ]; then
     mkdir -p "${PROGRAM_STORAGE}"
     PROGRAM_STORAGE=$(realpath "$PROGRAM_STORAGE")
 
     docker_args=(docker run --rm -d
-        --net ursim_net --ip "$IP_ADDRESS"
+        "${net_args[@]}"
         --privileged
         -v /var/lib/docker
         -v "${PROGRAM_STORAGE}:/ur/bin/backend/applications"
@@ -759,7 +808,7 @@ main() {
     fi
 
     docker_args=(docker run --rm -d
-        --net ursim_net --ip "$IP_ADDRESS"
+        "${net_args[@]}"
         -v "${URCAP_STORAGE}:/urcaps"
         -v "${PROGRAM_STORAGE}:/ursim/programs"
         -v "${POLYSCOPE_STORAGE}:/ursim/.polyscope"
