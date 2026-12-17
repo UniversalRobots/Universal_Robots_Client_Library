@@ -405,7 +405,6 @@ def terminateProgram():
 end
 
 def updateServoSetpoints(q):
-  cmd_servo_state = SERVO_RUNNING
   cmd_servo_q_last = cmd_servo_q
   cmd_servo_q = q
   received_servo_q_prev = received_servo_q_latest
@@ -423,6 +422,7 @@ def updateServoSetpoints(q):
 end
 
 def set_servo_setpoint(q):
+  cmd_servo_state = SERVO_RUNNING
   if targetWithinLimits(cmd_servo_q, q, steptime):
     updateServoSetpoints(q)
 
