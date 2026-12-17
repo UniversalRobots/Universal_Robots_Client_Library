@@ -432,6 +432,7 @@ def set_servo_setpoint(q):
   # triggers a path deviation on the commanding side and that is mitigated by a hold-position
   # command.
   elif targetWithinLimits(get_joint_positions(), q, steptime):
+    num_received_servo_q = 0
     updateServoSetpoints(q)
   end
 end
