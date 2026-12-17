@@ -69,6 +69,7 @@ protected:
 
   void TearDown() override
   {
+    g_my_robot.reset();
     server_.reset();
   }
 
@@ -88,6 +89,7 @@ protected:
     }
     std::ifstream in_file(script_path);
     std::string prog((std::istreambuf_iterator<char>(in_file)), (std::istreambuf_iterator<char>()));
+    instrumentScript(prog);
     prog += "\nsocket_open(\"{{SERVER_IP_REPLACE}}\", 60005, \"test_socket\")\n";
     prog += additionalScript();
     prog += "\nsleep(0.6)\n";
@@ -101,6 +103,10 @@ protected:
   virtual std::string additionalScript() const
   {
     return "";
+  }
+
+  virtual void instrumentScript(std::string& /*script*/) const
+  {
   }
 
   std::unique_ptr<TestableTcpServer> server_;
@@ -201,6 +207,262 @@ TEST_F(ExternalControlDecodingTest, decodes_pose_and_joint_socket_fields)
   ASSERT_TRUE(server_->waitForConnectionCallback(1000));
   ASSERT_TRUE(server_->waitForMessageCallback(1000));
   EXPECT_EQ(server_->getReceivedMessage(), "1");
+}
+
+class ExternalControlEstimatorTest : public ExternalControlProgramTest
+{
+protected:
+  void instrumentScript(std::string& script) const override
+  {
+    // Keep the fallback deterministic even when the robot is stationary.
+    const std::string speed = "get_target_joint_speeds() * steptime";
+    const auto position = script.find(speed);
+    if (position == std::string::npos || script.find(speed, position + speed.size()) != std::string::npos)
+    {
+      throw std::runtime_error("Estimator fallback instrumentation point not found or ambiguous");
+    }
+    script.replace(position, speed.size(), "[0.2, -0.15, 0.1, -0.05, 0.15, -0.1] * steptime");
+  }
+
+  std::string additionalScript() const override
+  {
+    return R"(
+local failures = ""
+local base = get_joint_positions()
+local delta = [0.004, -0.003, 0.002, -0.001, 0.003, -0.002]
+local target_speed = [0.2, -0.15, 0.1, -0.05, 0.15, -0.1]
+cmd_servo_q = base
+received_servo_q_latest = base
+num_received_servo_q = 0
+step_counter_between_received_servo_q = 0
+set_servo_setpoint(base)
+local fallback = base + target_speed * steptime
+local result = extrapolate()
+if num_received_servo_q != 1 or norm(result - fallback) > 1e-8:
+  failures = str_cat(failures, "single-command fallback; ")
+end
+
+# Adjacent commands and repeated missing cycles.
+cmd_servo_q = base
+step_counter_between_received_servo_q = 1
+set_servo_setpoint(base + delta)
+result = extrapolate()
+if num_received_servo_q != 2 or steps_between_received_servo_q != 1 or step_counter_between_received_servo_q != 0 or norm(result - (base + 2 * delta)) > 1e-8:
+  failures = str_cat(failures, "one-cycle interval; ")
+end
+result = extrapolate()
+if norm(result - (base + 3 * delta)) > 1e-8:
+  failures = str_cat(failures, "repeated extrapolation; ")
+end
+
+# The next two received commands are separated by four servo cycles.
+step_counter_between_received_servo_q = 4
+set_servo_setpoint(base + 4 * delta)
+result = extrapolate()
+if steps_between_received_servo_q != 4 or step_counter_between_received_servo_q != 0 or norm(result - (base + 4.75 * delta)) > 1e-8:
+  failures = str_cat(failures, "multi-cycle interval; ")
+end
+result = extrapolate()
+if norm(result - (base + 5.5 * delta)) > 1e-8:
+  failures = str_cat(failures, "multi-cycle extrapolation; ")
+end
+
+# Force the recovery path without producing a warning popup.
+cmd_servo_q = base + [1, 0, 0, 0, 0, 0]
+violation_popup_counter = 1
+step_counter_between_received_servo_q = 3
+local recovery = get_joint_positions()
+set_servo_setpoint(recovery)
+fallback = recovery + target_speed * steptime
+result = extrapolate()
+if num_received_servo_q != 1 or step_counter_between_received_servo_q != 0 or norm(received_servo_q_latest - recovery) > 1e-8 or norm(result - fallback) > 1e-8:
+  failures = str_cat(failures, "recovery reset; ")
+end
+step_counter_between_received_servo_q = 2
+set_servo_setpoint(recovery + delta)
+result = extrapolate()
+if num_received_servo_q != 2 or steps_between_received_servo_q != 2 or norm(result - (recovery + 1.5 * delta)) > 1e-8:
+  failures = str_cat(failures, "history after recovery; ")
+end
+if failures == "":
+  failures = "ok"
+end
+socket_send_string(failures, "test_socket")
+)";
+  }
+};
+
+TEST_F(ExternalControlEstimatorTest, extrapolation_and_recovery_history)
+{
+  vector6d_t zeros = { 0, 0, 0, 0, 0, 0 };
+  ASSERT_TRUE(
+      g_my_robot->getUrDriver()->writeJointCommand(zeros, comm::ControlMode::MODE_IDLE, RobotReceiveTimeout::off()));
+  ASSERT_TRUE(g_my_robot->getUrDriver()->stopControl());
+  ASSERT_TRUE(server_->waitForConnectionCallback(1000));
+  ASSERT_TRUE(server_->waitForMessageCallback(1000));
+  EXPECT_EQ(server_->getReceivedMessage(), "ok");
+}
+
+class ExternalControlEstimatorModeTest : public ExternalControlProgramTest
+{
+protected:
+  void instrumentScript(std::string& script) const override
+  {
+    replaceOnce(script, "#Global variables are also showed in the Teach pendants variable list", R"(
+global test_servoj_entries = 0
+global test_pose_entries = 0
+global test_servoj_dirty = False
+global test_pose_dirty = False
+global test_servoj_reset = True
+global test_pose_reset = True
+global test_servoj_cycles = 0
+global test_pose_cycles = 0
+global test_cycle_counts_valid = True
+global test_servoj_extrapolated = False
+global test_pose_extrapolated = False
+global test_servoj_fallback = False
+global test_pose_fallback = False
+global test_targets_valid = True
+#Global variables are also showed in the Teach pendants variable list
+)");
+    replaceOnce(script, "      if control_mode == MODE_SERVOJ:\n        steps_between_received_servo_q = 0",
+                R"(      if control_mode == MODE_SERVOJ:
+        test_servoj_entries = test_servoj_entries + 1
+        if test_servoj_entries > 1:
+          test_servoj_dirty = num_received_servo_q == 2 and step_counter_between_received_servo_q > 0 and steps_between_received_servo_q > 0
+        end
+        steps_between_received_servo_q = 0)");
+    replaceOnce(
+        script, "        thread_move = run servoThread()",
+        R"(        test_servoj_reset = test_servoj_reset and num_received_servo_q == 0 and step_counter_between_received_servo_q == 0 and steps_between_received_servo_q == 0
+        thread_move = run servoThread())");
+    replaceOnce(script, "      elif control_mode == MODE_POSE:\n        steps_between_received_servo_q = 0",
+                R"(      elif control_mode == MODE_POSE:
+        test_pose_entries = test_pose_entries + 1
+        test_pose_dirty = num_received_servo_q == 2 and step_counter_between_received_servo_q > 0 and steps_between_received_servo_q > 0
+        steps_between_received_servo_q = 0)");
+    replaceOnce(
+        script, "        thread_move = run servoThreadP()",
+        R"(        test_pose_reset = test_pose_reset and num_received_servo_q == 0 and step_counter_between_received_servo_q == 0 and steps_between_received_servo_q == 0
+        thread_move = run servoThreadP())");
+
+    const std::string cycle = "    if num_received_servo_q > 0:\n"
+                              "      step_counter_between_received_servo_q = step_counter_between_received_servo_q + "
+                              "1\n"
+                              "    end";
+    const std::string observed_cycle =
+        "    local test_previous_counter = step_counter_between_received_servo_q\n" + cycle + R"(
+    if num_received_servo_q > 0:
+      test_cycle_counts_valid = test_cycle_counts_valid and step_counter_between_received_servo_q == test_previous_counter + 1
+      if control_mode == MODE_SERVOJ:
+        test_servoj_cycles = test_servoj_cycles + 1
+      elif control_mode == MODE_POSE:
+        test_pose_cycles = test_pose_cycles + 1
+      end
+    else:
+      test_cycle_counts_valid = test_cycle_counts_valid and step_counter_between_received_servo_q == test_previous_counter
+    end)";
+    replaceTwice(script, cycle, observed_cycle);
+    const std::string extrapolation = "      q = extrapolate()\n      servoj(q, t=steptime, {{SERVO_J_REPLACE}})";
+    const std::string observed_extrapolation = R"(      local test_expected = cmd_servo_q
+      if num_received_servo_q >= 2 and steps_between_received_servo_q > 0:
+        test_expected = test_expected + (received_servo_q_latest - received_servo_q_prev) / steps_between_received_servo_q
+      else:
+        test_expected = test_expected + get_target_joint_speeds() * steptime
+      end
+      q = extrapolate()
+      test_targets_valid = test_targets_valid and norm(q - test_expected) < 1e-8
+      if control_mode == MODE_SERVOJ:
+        if num_received_servo_q >= 2:
+          test_servoj_extrapolated = True
+        else:
+          test_servoj_fallback = True
+        end
+      elif control_mode == MODE_POSE:
+        if num_received_servo_q >= 2:
+          test_pose_extrapolated = True
+        else:
+          test_pose_fallback = True
+        end
+      end
+      servoj(q, t=steptime, {{SERVO_J_REPLACE}}))";
+    replaceOnce(script, extrapolation, observed_extrapolation);
+    replaceOnce(script, extrapolation, observed_extrapolation);
+  }
+
+  std::string additionalScript() const override
+  {
+    return R"(
+local failures = ""
+if test_servoj_entries != 2 or not test_servoj_dirty or not test_servoj_reset:
+  failures = str_cat(failures, "servoj mode reset; ")
+end
+if test_pose_entries != 1 or not test_pose_dirty or not test_pose_reset:
+  failures = str_cat(failures, "pose mode reset; ")
+end
+if not test_cycle_counts_valid or test_servoj_cycles < 2 or test_pose_cycles < 2:
+  failures = str_cat(failures, "servo cycle counters; ")
+end
+if not test_servoj_extrapolated or not test_pose_extrapolated or not test_servoj_fallback or not test_pose_fallback or not test_targets_valid:
+  failures = str_cat(failures, "servo extrapolated targets; ")
+end
+if failures == "":
+  failures = "ok"
+end
+socket_send_string(failures, "test_socket")
+)";
+  }
+
+private:
+  static void replaceOnce(std::string& script, const std::string& from, const std::string& to)
+  {
+    const auto position = script.find(from);
+    if (position == std::string::npos)
+    {
+      throw std::runtime_error("Estimator test instrumentation point not found: " + from);
+    }
+    script.replace(position, from.size(), to);
+  }
+
+  static void replaceTwice(std::string& script, const std::string& from, const std::string& to)
+  {
+    const auto first = script.find(from);
+    const auto second = first == std::string::npos ? std::string::npos : script.find(from, first + from.size());
+    if (second == std::string::npos || script.find(from, second + from.size()) != std::string::npos)
+    {
+      throw std::runtime_error("Expected two estimator test instrumentation points: " + from);
+    }
+    script.replace(second, from.size(), to);
+    script.replace(first, from.size(), to);
+  }
+};
+
+TEST_F(ExternalControlEstimatorModeTest, resets_history_and_counts_cycles_in_both_modes)
+{
+  g_my_robot->startRTDECommununication(true);
+  rtde_interface::DataPackage data_pkg(g_my_robot->getUrDriver()->getRTDEOutputRecipe());
+  ASSERT_TRUE(g_my_robot->getUrDriver()->getDataPackage(data_pkg));
+  vector6d_t joints;
+  vector6d_t pose;
+  ASSERT_TRUE(data_pkg.getData("actual_q", joints));
+  ASSERT_TRUE(data_pkg.getData("actual_TCP_pose", pose));
+
+  const auto send_twice = [this](const vector6d_t& target, comm::ControlMode mode) {
+    ASSERT_TRUE(g_my_robot->getUrDriver()->writeJointCommand(target, mode, RobotReceiveTimeout::millisec(200)));
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    ASSERT_TRUE(g_my_robot->getUrDriver()->writeJointCommand(target, mode, RobotReceiveTimeout::millisec(200)));
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+  };
+  send_twice(joints, comm::ControlMode::MODE_SERVOJ);
+  ASSERT_FALSE(HasFatalFailure());
+  send_twice(pose, comm::ControlMode::MODE_POSE);
+  ASSERT_FALSE(HasFatalFailure());
+  send_twice(joints, comm::ControlMode::MODE_SERVOJ);
+  ASSERT_FALSE(HasFatalFailure());
+  ASSERT_TRUE(g_my_robot->getUrDriver()->stopControl());
+  ASSERT_TRUE(server_->waitForConnectionCallback(1000));
+  ASSERT_TRUE(server_->waitForMessageCallback(1000));
+  EXPECT_EQ(server_->getReceivedMessage(), "ok");
 }
 
 TEST_F(ExternalControlProgramTest, program_halts_on_timeout)
