@@ -185,7 +185,7 @@ To run the integration tests against a host-networked URSim, configure them with
 
 .. code-block:: bash
 
-   cmake -S . -B build -DINTEGRATION_TESTS=ON -DINTEGRATION_TESTS_ROBOT_IP=127.0.0.1
+   cmake -S . -B build -DBUILDING_TESTS=ON -DINTEGRATION_TESTS=ON -DINTEGRATION_TESTS_ROBOT_IP=127.0.0.1
 
 Using another registry or image
 -------------------------------
