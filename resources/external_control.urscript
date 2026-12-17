@@ -437,6 +437,7 @@ def set_servo_setpoint(q):
 end
 
 def extrapolate():
+  # If we have two commands, use those to extrapolate instead of the target joint speeds. Should give a better estimation during cycles with missing commands
   if num_received_servo_q >= 2 and steps_between_received_servo_q > 0:
     cmd_servo_q_last = cmd_servo_q
     cmd_servo_q = cmd_servo_q + (((received_servo_q_latest - received_servo_q_prev) / (steps_between_received_servo_q * get_steptime())) * get_steptime())
