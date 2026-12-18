@@ -78,3 +78,7 @@ target_link_libraries(instruction_executor ur_client_library::urcl)
 add_executable(external_fts_through_rtde
 external_fts_through_rtde.cpp)
 target_link_libraries(external_fts_through_rtde ur_client_library::urcl)
+
+add_executable(tool_communication_forwarder_example
+tool_communication_forwarder.cpp)
+target_link_libraries(tool_communication_forwarder_example ur_client_library::urcl)

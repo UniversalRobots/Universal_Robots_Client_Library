@@ -455,6 +455,13 @@ target_link_libraries(helpers_tests PRIVATE ur_client_library::urcl GTest::gtest
 gtest_add_tests(TARGET helpers_tests
 )
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_executable(tool_communication_forwarder_tests test_tool_communication_forwarder.cpp)
+  target_link_libraries(tool_communication_forwarder_tests PRIVATE ur_client_library::urcl GTest::gtest_main)
+  gtest_add_tests(TARGET tool_communication_forwarder_tests
+  )
+endif()
+
 add_executable(types_tests test_types.cpp)
 target_link_libraries(types_tests PRIVATE ur_client_library::urcl GTest::gtest_main)
 gtest_add_tests(TARGET types_tests
