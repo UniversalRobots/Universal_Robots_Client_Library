@@ -2,6 +2,15 @@
 Changelog for package ur_client_library
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+2.19.1 (2026-12-18)
+-------------------
+* [CI] Do not check links in vendored third-party code (`#655 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/655>`_)
+* [CI] Add 10.16.0 to the CI matrix (`#656 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/656>`_)
+* Throw UrException for missing fields in PolyScope X dashboard responses (`#654 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/654>`_)
+* [CI] Use one Playwright browser with WebGL for the PolyScope X frontend (`#647 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/647>`_)
+* [Tests] Fix race in ReverseInterfaceTest.disconnected_callbacks_are_called (`#651 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/651>`_)
+* Contributors: Felix Exner
+
 2.19.0 (2026-12-11)
 -------------------
 * Update cpp-httplib to version 0.70.0 (`#648 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/648>`_)
