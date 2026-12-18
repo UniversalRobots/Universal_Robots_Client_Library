@@ -2,8 +2,8 @@
 Changelog for package ur_client_library
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+2.19.1 (2026-12-18)
+-------------------
 * [CI] Do not check links in vendored third-party code (`#655 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/655>`_)
 * [CI] Add 10.16.0 to the CI matrix (`#656 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/656>`_)
 * Throw UrException for missing fields in PolyScope X dashboard responses (`#654 <https://github.com/UniversalRobots/Universal_Robots_Client_Library/issues/654>`_)
