@@ -33,6 +33,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <future>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -481,6 +482,84 @@ TEST_F(TCPSocketTest, stale_read_does_not_mark_new_connection_lost)
 
   EXPECT_FALSE(read_success);
   EXPECT_EQ(client.getState(), comm::SocketState::Connected);
+}
+
+TEST_F(TCPSocketTest, pending_read_does_not_consume_data_from_replacement_connection)
+{
+  class PausedClient : public GatedReceiveClient
+  {
+  public:
+    using GatedReceiveClient::GatedReceiveClient;
+
+  protected:
+    ssize_t receive(socket_t fd, uint8_t* buf, const size_t len) override
+    {
+      // Pause after read() picked the descriptor, but before the real recv().
+      GatedReceiveClient::receive(fd, buf, len);
+      return Client::receive(fd, buf, len);
+    }
+  };
+
+  PausedClient client(port_);
+  client.setReceiveTimeout(timeval{ 1, 0 });
+  ASSERT_TRUE(client.connect(1));
+  ASSERT_TRUE(server_->waitForConnectionCallback());
+
+  char stale_byte = 0;
+  bool stale_success = true;
+  std::thread reader([&]() { stale_success = client.read(&stale_byte); });
+  EXPECT_TRUE(client.waitForPendingReceive());
+  client.disconnect();
+  EXPECT_TRUE(server_->waitForDisconnectionCallback());
+  EXPECT_TRUE(client.connect(1));
+  EXPECT_TRUE(server_->waitForConnectionCallback());
+  const uint8_t data = 42;
+  size_t written = 0;
+  server_->write(&data, 1, written);
+  EXPECT_EQ(written, 1u);
+
+  client.releaseReceive(0);
+  reader.join();
+  EXPECT_FALSE(stale_success);
+  EXPECT_EQ(client.getState(), comm::SocketState::Connected);
+  char received = 0;
+  ASSERT_TRUE(client.read(&received));
+  EXPECT_EQ(received, data);
+}
+
+TEST_F(TCPSocketTest, disconnect_wakes_receive_while_peer_is_silent)
+{
+  class ReceivingClient : public Client
+  {
+  public:
+    using Client::Client;
+    std::promise<void> entering_receive;
+
+  protected:
+    ssize_t receive(socket_t fd, uint8_t* buf, const size_t len) override
+    {
+      entering_receive.set_value();
+      return Client::receive(fd, buf, len);
+    }
+  };
+
+  ReceivingClient client(port_);
+  // Bound a possible regression without relying on the timeout to wake the reader.
+  client.setReceiveTimeout(timeval{ 5, 0 });
+  ASSERT_TRUE(client.connect(1));
+  ASSERT_TRUE(server_->waitForConnectionCallback());
+
+  auto entering_receive = client.entering_receive.get_future();
+  auto reader = std::async(std::launch::async, [&client]() {
+    char byte;
+    return client.read(&byte);
+  });
+  EXPECT_EQ(entering_receive.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+  EXPECT_EQ(reader.wait_for(std::chrono::milliseconds(50)), std::future_status::timeout);
+  client.disconnect();
+  EXPECT_EQ(reader.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+  EXPECT_FALSE(reader.get());
+  EXPECT_EQ(client.getState(), comm::SocketState::Closed);
 }
 
 TEST_F(TCPSocketTest, setup_while_client_is_connected)
