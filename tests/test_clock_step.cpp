@@ -66,10 +66,13 @@ using namespace std::chrono_literals;
 
 namespace
 {
-std::atomic<time_t> g_system_clock_offset_s{ 0 };
+// The offset belongs to one thread. The client's package queue hands the kernel an absolute system_clock deadline,
+// and the kernel doesn't know about the offset, so the threads that use the queue have to see the real time.
+thread_local time_t g_system_clock_offset_s = 0;
 
-// A thread that sets g_thread_steps_clock moves the system clock by g_step_per_read_s each time it reads a
-// clock, so there is a clock step between any two of its reads. g_stepped_reads counts those reads.
+// A thread that sets g_thread_steps_clock moves its system clock by g_step_per_read_s each time it reads a clock,
+// so there is a clock step between any two of its reads. g_stepped_reads counts those reads. Once
+// g_step_per_read_s is 0, that thread sees the real time again.
 thread_local bool g_thread_steps_clock = false;
 std::atomic<time_t> g_step_per_read_s{ 0 };
 std::atomic<int> g_stepped_reads{ 0 };
@@ -100,7 +103,8 @@ extern "C" int clock_gettime(clockid_t clock_id, struct timespec* tp) noexcept
 {
   if (g_thread_steps_clock)
   {
-    g_system_clock_offset_s += g_step_per_read_s;
+    const time_t step = g_step_per_read_s;
+    g_system_clock_offset_s = step == 0 ? 0 : g_system_clock_offset_s + step;
     ++g_stepped_reads;
   }
   const int ret = static_cast<int>(syscall(SYS_clock_gettime, clock_id, tp));
@@ -152,20 +156,6 @@ protected:
     ASSERT_TRUE(server_->waitForClient());
   }
 
-  void TearDown() override
-  {
-    ClockStepTest::TearDown();
-    if (client_ == nullptr || server_->getClientCount() == 0)
-    {
-      return;
-    }
-    // The client's package queue hands the kernel an absolute system_clock deadline. The kernel doesn't know about
-    // the offset used here, so a wait that began while the offset was positive would last that much longer, and
-    // stopping the client along with it. A message that gets consumed ends such a wait.
-    server_->sendRobotModeData(RobotMode::IDLE);
-    EXPECT_NO_THROW(waitFor([this]() { return client_->getRobotMode() == RobotMode::IDLE; }, 5s, 10ms));
-  }
-
   void sendRunningMode()
   {
     server_->sendRobotModeData(RobotMode::RUNNING);
@@ -204,7 +194,13 @@ protected:
   void waitForScript()
   {
     waitUntil([this]() { return script_received_ || script_returned_; }, 5s);
-    ASSERT_TRUE(script_received_);
+    const bool received = script_received_;
+    if (!received)
+    {
+      // The test ends here and waits for the script's thread, which must not follow a stepped clock then.
+      resetSystemClock();
+    }
+    ASSERT_TRUE(received);
   }
 
   // Whether sendScriptBlocking() returns or throws within the limit. Afterwards the clock stands still again, at
