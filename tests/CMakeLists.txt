@@ -219,8 +219,9 @@ set_tests_properties(PrimaryClientReconnectTest.destructor_not_blocked_by_stuck_
 
 
 # Robot-free checks that timeouts survive a change of the system clock. The test executable provides its own
-# clock_gettime(), which only takes precedence over libc's version on Linux.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+# clock_gettime(), which only takes precedence over libc's version on Linux. It calls the kernel with libc's
+# timespec, and the two only agree for sure on 64-bit systems.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8)
   add_executable(clock_step_tests test_clock_step.cpp fake_primary_server.cpp)
   target_link_libraries(clock_step_tests PRIVATE ur_client_library::urcl GTest::gtest_main)
   gtest_add_tests(TARGET      clock_step_tests

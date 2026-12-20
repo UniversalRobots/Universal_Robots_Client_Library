@@ -37,6 +37,9 @@
 // provides its own clock_gettime(). It adds an offset to CLOCK_REALTIME (system_clock) and leaves every
 // other clock (steady_clock) alone. That works by symbol interposition, hence Linux only. The tests live in
 // their own executable so that no other test runs with it.
+//
+// No test relies on a sleep to place a clock step inside a wait. The waiting thread steps the clock itself,
+// between the times it reads it, so the outcome does not depend on how the threads are scheduled.
 
 #include <gtest/gtest.h>
 
@@ -46,6 +49,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <future>
 #include <memory>
 #include <string>
@@ -64,14 +68,41 @@ namespace
 {
 std::atomic<time_t> g_system_clock_offset_s{ 0 };
 
+// A thread that sets g_thread_steps_clock moves the system clock by g_step_per_read_s each time it reads a
+// clock, so there is a clock step between any two of its reads. g_stepped_reads counts those reads.
+thread_local bool g_thread_steps_clock = false;
+std::atomic<time_t> g_step_per_read_s{ 0 };
+std::atomic<int> g_stepped_reads{ 0 };
+
 void stepSystemClock(const std::chrono::seconds step)
 {
   g_system_clock_offset_s += static_cast<time_t>(step.count());
+}
+
+// Poll until the condition holds. Returns false if it doesn't within the limit. Unlike waitFor(), this has to
+// work while the system clock is being stepped, with or without the fix.
+bool waitUntil(const std::function<bool()>& condition, const std::chrono::milliseconds limit)
+{
+  const auto deadline = std::chrono::steady_clock::now() + limit;
+  while (!condition())
+  {
+    if (std::chrono::steady_clock::now() >= deadline)
+    {
+      return false;
+    }
+    std::this_thread::sleep_for(1ms);
+  }
+  return true;
 }
 }  // namespace
 
 extern "C" int clock_gettime(clockid_t clock_id, struct timespec* tp) noexcept
 {
+  if (g_thread_steps_clock)
+  {
+    g_system_clock_offset_s += g_step_per_read_s;
+    ++g_stepped_reads;
+  }
   const int ret = static_cast<int>(syscall(SYS_clock_gettime, clock_id, tp));
   if (ret == 0 && clock_id == CLOCK_REALTIME)
   {
@@ -97,6 +128,13 @@ protected:
 
   void TearDown() override
   {
+    resetSystemClock();
+  }
+
+  static void resetSystemClock()
+  {
+    g_step_per_read_s = 0;
+    g_stepped_reads = 0;
     g_system_clock_offset_s = 0;
   }
 };
@@ -108,12 +146,7 @@ protected:
   {
     ClockStepTest::SetUp();
     server_ = std::make_unique<FakePrimaryServer>(0);
-    server_->setScriptCallback([this](const std::string&) {
-      if (!script_received_.exchange(true))
-      {
-        script_received_promise_.set_value();
-      }
-    });
+    server_->setScriptCallback([this](const std::string&) { script_received_ = true; });
     client_ = std::make_unique<primary_interface::PrimaryClient>("127.0.0.1", notifier_, server_->getPort());
     client_->start();
     ASSERT_TRUE(server_->waitForClient());
@@ -139,26 +172,56 @@ protected:
     waitFor([this]() { return client_->getRobotMode() == RobotMode::RUNNING; }, 5s, 10ms);
   }
 
-  // Run sendScriptBlocking() in a separate thread, so that the test body can play the robot's part.
-  std::future<void> sendScript(const std::chrono::milliseconds start_timeout)
+  // Run sendScriptBlocking() in a separate thread, so that the test body can play the robot's part. That thread
+  // moves the system clock by clock_step each time it reads a clock.
+  std::future<void> sendScript(const std::chrono::milliseconds start_timeout, const std::chrono::seconds clock_step)
   {
+    g_step_per_read_s = static_cast<time_t>(clock_step.count());
     return std::async(std::launch::async, [this, start_timeout]() {
-      client_->sendScriptBlocking("def foo():\n  textmsg(\"hello\")\nend\n", "foo", start_timeout);
+      g_thread_steps_clock = true;
+      try
+      {
+        client_->sendScriptBlocking("def foo():\n  textmsg(\"hello\")\nend\n", "foo", start_timeout);
+      }
+      catch (...)
+      {
+        script_returned_ = true;
+        throw;
+      }
+      script_returned_ = true;
     });
   }
 
-  // Wait until the script arrived at the robot and give sendScriptBlocking() time to enter its waiting loop.
-  void waitForScript()
+  // Wait until sendScriptBlocking() has read a clock that many times, with a clock step before each read. Returns
+  // false if it returned or threw before that.
+  bool waitForClockReads(const int reads)
   {
-    ASSERT_EQ(script_received_promise_.get_future().wait_for(5s), std::future_status::ready);
-    std::this_thread::sleep_for(100ms);
+    waitUntil([this, reads]() { return g_stepped_reads >= reads || script_returned_; }, 5s);
+    return g_stepped_reads >= reads;
   }
 
+  // Wait until the script arrived at the robot.
+  void waitForScript()
+  {
+    waitUntil([this]() { return script_received_ || script_returned_; }, 5s);
+    ASSERT_TRUE(script_received_);
+  }
+
+  // Whether sendScriptBlocking() returns or throws within the limit. Afterwards the clock stands still again, at
+  // the real time. That ends a wait that follows the stepped clock, so the test fails instead of hanging.
+  bool returnsWithin(const std::chrono::milliseconds limit)
+  {
+    const bool returned = waitUntil([this]() { return script_returned_.load(); }, limit);
+    resetSystemClock();
+    return returned;
+  }
+
+  // The server's thread writes script_received_, so it is declared before the server and outlives it.
+  std::atomic<bool> script_received_{ false };
+  std::atomic<bool> script_returned_{ false };
   std::unique_ptr<FakePrimaryServer> server_;
   comm::INotifier notifier_;
   std::unique_ptr<primary_interface::PrimaryClient> client_;
-  std::atomic<bool> script_received_{ false };
-  std::promise<void> script_received_promise_;
 };
 
 TEST_F(ClockStepTest, wait_for_does_not_time_out_early_on_forward_step)
@@ -196,10 +259,9 @@ TEST_F(ClockStepTest, wait_for_does_not_time_out_late_on_backward_step)
 TEST_F(PrimaryClientClockStepTest, robot_mode_wait_does_not_time_out_early_on_forward_step)
 {
   // The robot mode is unknown at first, sendScriptBlocking() waits up to 1 s for it.
-  auto script = sendScript(30s);
-  std::this_thread::sleep_for(150ms);
-  stepSystemClock(1min);
-  std::this_thread::sleep_for(250ms);
+  auto script = sendScript(30s, 1min);
+  // By its third clock read it has found the mode unknown and compared two times. Before the fix, it gave up here.
+  EXPECT_TRUE(waitForClockReads(3));
   server_->sendRobotModeData(RobotMode::RUNNING);
   ASSERT_NO_FATAL_FAILURE(waitForScript());
   server_->sendKeyMessage("PROGRAM_XXX_STARTED", "foo");
@@ -210,11 +272,11 @@ TEST_F(PrimaryClientClockStepTest, robot_mode_wait_does_not_time_out_early_on_fo
 TEST_F(PrimaryClientClockStepTest, script_start_does_not_time_out_early_on_forward_step)
 {
   sendRunningMode();
-  auto script = sendScript(30s);
+  auto script = sendScript(30s, 1min);
   ASSERT_NO_FATAL_FAILURE(waitForScript());
-  stepSystemClock(1min);
-  // Before the fix, sendScriptBlocking() reported the script as not started here ...
-  std::this_thread::sleep_for(100ms);
+  // Three clock reads come before the wait for the start, the rest are that wait checking its timeout. Before the
+  // fix, sendScriptBlocking() reported the script as not started here ...
+  EXPECT_TRUE(waitForClockReads(10));
   // ... although the robot did start it.
   server_->sendKeyMessage("PROGRAM_XXX_STARTED", "foo");
   server_->sendKeyMessage("PROGRAM_XXX_STOPPED", "foo");
@@ -224,25 +286,19 @@ TEST_F(PrimaryClientClockStepTest, script_start_does_not_time_out_early_on_forwa
 TEST_F(PrimaryClientClockStepTest, script_start_does_not_time_out_late_on_backward_step)
 {
   sendRunningMode();
-  const auto start = std::chrono::steady_clock::now();
-  auto script = sendScript(500ms);
-  ASSERT_NO_FATAL_FAILURE(waitForScript());
-  stepSystemClock(-5s);
+  auto script = sendScript(500ms, -5s);
+  EXPECT_TRUE(returnsWithin(3s));
   EXPECT_THROW(script.get(), TimeoutException);
-  EXPECT_LT(std::chrono::steady_clock::now() - start, 3s);
 }
 
 TEST_F(PrimaryClientClockStepTest, finished_script_is_not_reported_late_on_backward_step)
 {
   sendRunningMode();
-  auto script = sendScript(30s);
+  auto script = sendScript(30s, -5s);
   ASSERT_NO_FATAL_FAILURE(waitForScript());
   server_->sendKeyMessage("PROGRAM_XXX_STARTED", "foo");
   server_->sendKeyMessage("PROGRAM_XXX_STOPPED", "foo");
-  // Step into the 100 ms during which remaining error messages are collected.
-  std::this_thread::sleep_for(50ms);
-  const auto start = std::chrono::steady_clock::now();
-  stepSystemClock(-5s);
+  // The clock steps back all through the 100 ms in which remaining error messages are collected.
+  EXPECT_TRUE(returnsWithin(3s));
   EXPECT_NO_THROW(script.get());
-  EXPECT_LT(std::chrono::steady_clock::now() - start, 3s);
 }
