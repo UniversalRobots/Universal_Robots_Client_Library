@@ -218,6 +218,18 @@ set_tests_properties(PrimaryClientReconnectTest.destructor_not_blocked_by_stuck_
 
 
 
+# Robot-free checks that timeouts survive a change of the system clock. The test executable provides its own
+# clock_gettime(), which only takes precedence over libc's version on Linux.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_executable(clock_step_tests test_clock_step.cpp fake_primary_server.cpp)
+  target_link_libraries(clock_step_tests PRIVATE ur_client_library::urcl GTest::gtest_main)
+  gtest_add_tests(TARGET      clock_step_tests
+                  TEST_LIST   clock_step_test_list
+  )
+  # These take less than 10 s even when they fail.
+  set_tests_properties(${clock_step_test_list} PROPERTIES TIMEOUT 60)
+endif()
+
 # Robot-free checks that the clients give up on an unresponsive robot after their connect timeout.
 add_executable(client_connect_timeout_tests test_client_connect_timeout.cpp)
 target_link_libraries(client_connect_timeout_tests PRIVATE ur_client_library::urcl GTest::gtest_main)

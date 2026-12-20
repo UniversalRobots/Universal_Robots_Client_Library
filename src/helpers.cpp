@@ -120,8 +120,8 @@ bool setFiFoScheduling(pthread_t& thread, const int priority)
 void waitFor(std::function<bool()> condition, const std::chrono::milliseconds timeout,
              const std::chrono::milliseconds check_interval)
 {
-  auto start_time = std::chrono::system_clock::now();
-  while (std::chrono::system_clock::now() - start_time < timeout)
+  auto start_time = std::chrono::steady_clock::now();
+  while (std::chrono::steady_clock::now() - start_time < timeout)
   {
     if (condition())
     {
