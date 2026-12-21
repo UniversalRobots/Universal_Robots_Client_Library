@@ -258,7 +258,8 @@ public:
    * \param[in] buf_len Number of bytes in the buffer
    * \param[out] written Number of bytes actually written
    *
-   * \returns True on success, false otherwise
+   * \returns True on success, false otherwise. Writing to a connection that the peer has closed
+   * returns false and does not raise SIGPIPE.
    */
   bool write(const uint8_t* buf, const size_t buf_len, size_t& written);
 

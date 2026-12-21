@@ -48,6 +48,13 @@
 #  include <unistd.h>
 #endif
 
+#ifndef _WIN32
+#  include <arpa/inet.h>
+#  include <netinet/in.h>
+#  include <sys/socket.h>
+#  include <csignal>
+#endif
+
 using namespace urcl;
 
 #ifdef __linux__
@@ -1296,3 +1303,53 @@ int main(int argc, char* argv[])
 
   return RUN_ALL_TESTS();
 }
+
+#ifndef _WIN32
+TEST(TCPSocketSigpipeTest, write_to_connection_closed_by_peer_does_not_raise_sigpipe)
+{
+  // SIGPIPE terminates the process by default. Make sure the default is in effect, so that the test
+  // would be killed instead of passing if write() raised it.
+  struct sigaction default_action{};
+  default_action.sa_handler = SIG_DFL;
+  struct sigaction previous_action{};
+  ASSERT_EQ(::sigaction(SIGPIPE, &default_action, &previous_action), 0);
+
+  const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
+  ASSERT_GE(listener, 0);
+  sockaddr_in address{};
+  address.sin_family = AF_INET;
+  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  ASSERT_EQ(::bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
+  ASSERT_EQ(::listen(listener, 1), 0);
+  socklen_t address_len = sizeof(address);
+  ASSERT_EQ(::getsockname(listener, reinterpret_cast<sockaddr*>(&address), &address_len), 0);
+
+  comm::TCPSocket client;
+  ASSERT_TRUE(client.connect("127.0.0.1", ntohs(address.sin_port), 1));
+  const int peer = ::accept(listener, nullptr, nullptr);
+  ASSERT_GE(peer, 0);
+  // Close with a reset, so that the next write fails right away.
+  const linger reset{ 1, 0 };
+  ASSERT_EQ(::setsockopt(peer, SOL_SOCKET, SO_LINGER, &reset, sizeof(reset)), 0);
+  ::close(peer);
+  ::close(listener);
+
+  const uint8_t data[64] = {};
+  size_t written = 0;
+  bool write_failed = false;
+  for (int i = 0; i < 100 && !write_failed; ++i)
+  {
+    write_failed = !client.write(data, sizeof(data), written);
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  EXPECT_TRUE(write_failed);
+  // The first write after the reset may only report the reset. Writing again fails with EPIPE, which
+  // is where SIGPIPE would be raised.
+  for (int i = 0; i < 3; ++i)
+  {
+    EXPECT_FALSE(client.write(data, sizeof(data), written));
+  }
+
+  ::sigaction(SIGPIPE, &previous_action, nullptr);
+}
+#endif  // _WIN32

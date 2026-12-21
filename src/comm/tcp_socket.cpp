@@ -208,6 +208,12 @@ void TCPSocket::setupOptions()
   setSocketOptionAndWarnOnError(socket_fd_.get(), IPPROTO_TCP, TCP_QUICKACK, &flag, sizeof(flag), "TCP_QUICKACK");
 #endif
 
+  // Writing to a connection that the peer has closed must not raise SIGPIPE, which terminates the
+  // process by default. Where MSG_NOSIGNAL is not available (macOS), this is a socket option.
+#ifdef SO_NOSIGPIPE
+  setSocketOptionAndWarnOnError(socket_fd_.get(), SOL_SOCKET, SO_NOSIGPIPE, &flag, sizeof(flag), "SO_NOSIGPIPE");
+#endif
+
   if (recv_timeout_ != nullptr)
   {
 #ifdef _WIN32
@@ -593,8 +599,9 @@ bool TCPSocket::write(const uint8_t* buf, const size_t buf_len, size_t& written)
   // handle partial sends
   while (written < buf_len)
   {
-    ssize_t sent =
-        ::send(socket_fd_.get(), reinterpret_cast<const char*>(buf + written), static_cast<socklen_t>(remaining), 0);
+    // MSG_NOSIGNAL: report a connection closed by the peer as an error instead of raising SIGPIPE.
+    ssize_t sent = ::send(socket_fd_.get(), reinterpret_cast<const char*>(buf + written),
+                          static_cast<socklen_t>(remaining), MSG_NOSIGNAL);
 
     if (sent <= 0)
     {
