@@ -51,6 +51,7 @@
 #ifndef _WIN32
 #  include <arpa/inet.h>
 #  include <netinet/in.h>
+#  include <netinet/tcp.h>
 #  include <sys/socket.h>
 #  include <csignal>
 #endif
@@ -810,6 +811,130 @@ TEST_F(TCPSocketTest, set_connect_timeout_rejects_negative_values)
   EXPECT_THROW(client_->setConnectTimeout(std::chrono::milliseconds(-1)), std::invalid_argument);
   EXPECT_EQ(client_->getConnectTimeout(), std::chrono::milliseconds(750));
 }
+
+namespace
+{
+int getIntSocketOption(socket_t fd, int level, int name)
+{
+  int value = -1;
+  socklen_t len = sizeof(value);
+  EXPECT_EQ(getsockopt(fd, level, name, reinterpret_cast<char*>(&value), &len), 0);
+  return value;
+}
+
+// Checks the socket options that the platform supports.
+void expectKeepalive(socket_t fd, const comm::KeepaliveSettings& settings)
+{
+  // BSD-like systems report a boolean option as its flag value, so only check for non-zero.
+  EXPECT_NE(getIntSocketOption(fd, SOL_SOCKET, SO_KEEPALIVE), 0);
+#if defined(TCP_KEEPIDLE)
+  EXPECT_EQ(getIntSocketOption(fd, IPPROTO_TCP, TCP_KEEPIDLE), settings.idle.count());
+#elif defined(TCP_KEEPALIVE)
+  EXPECT_EQ(getIntSocketOption(fd, IPPROTO_TCP, TCP_KEEPALIVE), settings.idle.count());
+#endif
+#ifdef TCP_KEEPINTVL
+  EXPECT_EQ(getIntSocketOption(fd, IPPROTO_TCP, TCP_KEEPINTVL), settings.interval.count());
+#endif
+#ifdef TCP_KEEPCNT
+  EXPECT_EQ(getIntSocketOption(fd, IPPROTO_TCP, TCP_KEEPCNT), settings.count);
+#endif
+}
+}  // namespace
+
+TEST_F(TCPSocketTest, keepalive_and_user_timeout_are_disabled_by_default)
+{
+  EXPECT_FALSE(client_->getKeepalive().has_value());
+  EXPECT_EQ(client_->getUserTimeout(), std::chrono::milliseconds::zero());
+
+  ASSERT_TRUE(client_->connect());
+  EXPECT_EQ(getIntSocketOption(client_->getSocketFD(), SOL_SOCKET, SO_KEEPALIVE), 0);
+}
+
+TEST_F(TCPSocketTest, get_keepalive_returns_the_set_one)
+{
+  client_->setKeepalive({ std::chrono::seconds(5), std::chrono::seconds(2), 4 });
+  const auto keepalive = client_->getKeepalive();
+  ASSERT_TRUE(keepalive.has_value());
+  EXPECT_EQ(keepalive->idle, std::chrono::seconds(5));
+  EXPECT_EQ(keepalive->interval, std::chrono::seconds(2));
+  EXPECT_EQ(keepalive->count, 4);
+
+  client_->disableKeepalive();
+  EXPECT_FALSE(client_->getKeepalive().has_value());
+}
+
+TEST_F(TCPSocketTest, set_keepalive_rejects_values_that_are_not_positive)
+{
+  const comm::KeepaliveSettings valid{ std::chrono::seconds(5), std::chrono::seconds(2), 4 };
+  client_->setKeepalive(valid);
+
+  EXPECT_THROW(client_->setKeepalive({ std::chrono::seconds(0), std::chrono::seconds(2), 4 }), std::invalid_argument);
+  EXPECT_THROW(client_->setKeepalive({ std::chrono::seconds(5), std::chrono::seconds(-1), 4 }), std::invalid_argument);
+  EXPECT_THROW(client_->setKeepalive({ std::chrono::seconds(5), std::chrono::seconds(2), 0 }), std::invalid_argument);
+  EXPECT_THROW(client_->setKeepalive({ std::chrono::seconds(1LL << 40), std::chrono::seconds(2), 4 }),
+               std::invalid_argument);
+
+  const auto keepalive = client_->getKeepalive();
+  ASSERT_TRUE(keepalive.has_value());
+  EXPECT_EQ(keepalive->idle, valid.idle);
+  EXPECT_EQ(keepalive->interval, valid.interval);
+  EXPECT_EQ(keepalive->count, valid.count);
+}
+
+TEST_F(TCPSocketTest, keepalive_is_applied_to_every_new_connection)
+{
+  const comm::KeepaliveSettings settings{ std::chrono::seconds(7), std::chrono::seconds(3), 5 };
+  client_->setKeepalive(settings);
+
+  ASSERT_TRUE(client_->connect());
+  expectKeepalive(client_->getSocketFD(), settings);
+
+  client_->close();
+  ASSERT_TRUE(client_->connect());
+  expectKeepalive(client_->getSocketFD(), settings);
+}
+
+TEST_F(TCPSocketTest, keepalive_can_be_changed_on_a_connected_socket)
+{
+  ASSERT_TRUE(client_->connect());
+
+  const comm::KeepaliveSettings settings{ std::chrono::seconds(9), std::chrono::seconds(4), 2 };
+  client_->setKeepalive(settings);
+  expectKeepalive(client_->getSocketFD(), settings);
+
+  client_->disableKeepalive();
+  EXPECT_EQ(getIntSocketOption(client_->getSocketFD(), SOL_SOCKET, SO_KEEPALIVE), 0);
+}
+
+TEST_F(TCPSocketTest, set_user_timeout)
+{
+  client_->setUserTimeout(std::chrono::milliseconds(1500));
+  EXPECT_EQ(client_->getUserTimeout(), std::chrono::milliseconds(1500));
+
+  EXPECT_THROW(client_->setUserTimeout(std::chrono::milliseconds(-1)), std::invalid_argument);
+  EXPECT_THROW(client_->setUserTimeout(std::chrono::milliseconds(1LL << 40)), std::invalid_argument);
+  EXPECT_EQ(client_->getUserTimeout(), std::chrono::milliseconds(1500));
+}
+
+#ifdef TCP_USER_TIMEOUT
+TEST_F(TCPSocketTest, user_timeout_is_applied_to_every_new_connection_and_while_connected)
+{
+  client_->setUserTimeout(std::chrono::milliseconds(1500));
+  ASSERT_TRUE(client_->connect());
+  EXPECT_EQ(getIntSocketOption(client_->getSocketFD(), IPPROTO_TCP, TCP_USER_TIMEOUT), 1500);
+
+  client_->setUserTimeout(std::chrono::milliseconds(2500));
+  EXPECT_EQ(getIntSocketOption(client_->getSocketFD(), IPPROTO_TCP, TCP_USER_TIMEOUT), 2500);
+
+  client_->setUserTimeout(std::chrono::milliseconds::zero());
+  EXPECT_EQ(getIntSocketOption(client_->getSocketFD(), IPPROTO_TCP, TCP_USER_TIMEOUT), 0);
+
+  client_->setUserTimeout(std::chrono::milliseconds(3500));
+  client_->close();
+  ASSERT_TRUE(client_->connect());
+  EXPECT_EQ(getIntSocketOption(client_->getSocketFD(), IPPROTO_TCP, TCP_USER_TIMEOUT), 3500);
+}
+#endif
 
 TEST_F(TCPSocketTest, connect_with_connect_timeout)
 {

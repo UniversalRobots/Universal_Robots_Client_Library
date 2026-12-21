@@ -21,6 +21,7 @@
  */
 
 #include <algorithm>
+#include <climits>
 #include <chrono>
 #include <cstring>
 #include <sstream>
@@ -213,6 +214,9 @@ void TCPSocket::setupOptions()
 #ifdef SO_NOSIGPIPE
   setSocketOptionAndWarnOnError(socket_fd_.get(), SOL_SOCKET, SO_NOSIGPIPE, &flag, sizeof(flag), "SO_NOSIGPIPE");
 #endif
+
+  applyKeepalive(false);
+  applyUserTimeout();
 
   if (recv_timeout_ != nullptr)
   {
@@ -733,6 +737,135 @@ void TCPSocket::setConnectTimeout(const std::chrono::milliseconds connect_timeou
                                 " ms");
   }
   connect_timeout_ = connect_timeout;
+}
+
+// Keepalive options are named differently across platforms: macOS calls the idle time TCP_KEEPALIVE.
+#if defined(TCP_KEEPIDLE)
+#  define URCL_TCP_KEEPIDLE TCP_KEEPIDLE
+#elif defined(TCP_KEEPALIVE)
+#  define URCL_TCP_KEEPIDLE TCP_KEEPALIVE
+#endif
+
+void TCPSocket::applyKeepalive(bool disable_if_unset)
+{
+  std::optional<KeepaliveSettings> keepalive;
+  {
+    std::lock_guard<std::mutex> lock(options_mutex_);
+    keepalive = keepalive_;
+  }
+  if (!keepalive)
+  {
+    if (disable_if_unset)
+    {
+      constexpr int off = 0;
+      setSocketOptionAndWarnOnError(socket_fd_.get(), SOL_SOCKET, SO_KEEPALIVE, &off, sizeof(off), "SO_KEEPALIVE");
+    }
+    return;
+  }
+
+  constexpr int on = 1;
+  setSocketOptionAndWarnOnError(socket_fd_.get(), SOL_SOCKET, SO_KEEPALIVE, &on, sizeof(on), "SO_KEEPALIVE");
+#ifdef URCL_TCP_KEEPIDLE
+  const int idle = static_cast<int>(keepalive->idle.count());
+  setSocketOptionAndWarnOnError(socket_fd_.get(), IPPROTO_TCP, URCL_TCP_KEEPIDLE, &idle, sizeof(idle), "TCP_KEEPIDLE");
+#else
+  URCL_LOG_WARN("Setting the keepalive idle time is not supported on this platform, using the system default.");
+#endif
+#ifdef TCP_KEEPINTVL
+  const int interval = static_cast<int>(keepalive->interval.count());
+  setSocketOptionAndWarnOnError(socket_fd_.get(), IPPROTO_TCP, TCP_KEEPINTVL, &interval, sizeof(interval),
+                                "TCP_KEEPINTVL");
+#else
+  URCL_LOG_WARN("Setting the keepalive interval is not supported on this platform, using the system default.");
+#endif
+#ifdef TCP_KEEPCNT
+  const int count = keepalive->count;
+  setSocketOptionAndWarnOnError(socket_fd_.get(), IPPROTO_TCP, TCP_KEEPCNT, &count, sizeof(count), "TCP_KEEPCNT");
+#else
+  URCL_LOG_WARN("Setting the keepalive probe count is not supported on this platform, using the system default.");
+#endif
+}
+
+void TCPSocket::applyUserTimeout()
+{
+  std::chrono::milliseconds user_timeout;
+  {
+    std::lock_guard<std::mutex> lock(options_mutex_);
+    user_timeout = user_timeout_;
+  }
+#ifdef TCP_USER_TIMEOUT
+  // Applied also when it is 0, so that resetting it on a connected socket takes effect.
+  const unsigned int value = static_cast<unsigned int>(user_timeout.count());
+  setSocketOptionAndWarnOnError(socket_fd_.get(), IPPROTO_TCP, TCP_USER_TIMEOUT, &value, sizeof(value),
+                                "TCP_USER_TIMEOUT");
+#else
+  if (user_timeout > std::chrono::milliseconds::zero())
+  {
+    URCL_LOG_WARN("TCP_USER_TIMEOUT is not supported on this platform, using the system default.");
+  }
+#endif
+}
+
+void TCPSocket::setKeepalive(const KeepaliveSettings& settings)
+{
+  const auto valid_seconds = [](const std::chrono::seconds value) {
+    return value > std::chrono::seconds::zero() && value.count() <= INT_MAX;
+  };
+  if (!valid_seconds(settings.idle) || !valid_seconds(settings.interval) || settings.count <= 0)
+  {
+    throw std::invalid_argument(
+        "Keepalive settings must be positive, got idle " + std::to_string(settings.idle.count()) + " s, interval " +
+        std::to_string(settings.interval.count()) + " s, count " + std::to_string(settings.count));
+  }
+  {
+    std::lock_guard<std::mutex> lock(options_mutex_);
+    keepalive_ = settings;
+  }
+  if (getState() == SocketState::Connected)
+  {
+    applyKeepalive(true);
+  }
+}
+
+void TCPSocket::disableKeepalive()
+{
+  {
+    std::lock_guard<std::mutex> lock(options_mutex_);
+    keepalive_.reset();
+  }
+  if (getState() == SocketState::Connected)
+  {
+    applyKeepalive(true);
+  }
+}
+
+std::optional<KeepaliveSettings> TCPSocket::getKeepalive() const
+{
+  std::lock_guard<std::mutex> lock(options_mutex_);
+  return keepalive_;
+}
+
+void TCPSocket::setUserTimeout(const std::chrono::milliseconds user_timeout)
+{
+  if (user_timeout < std::chrono::milliseconds::zero() || user_timeout.count() > UINT_MAX)
+  {
+    throw std::invalid_argument("User timeout must be between 0 and " + std::to_string(UINT_MAX) + " ms, got " +
+                                std::to_string(user_timeout.count()) + " ms");
+  }
+  {
+    std::lock_guard<std::mutex> lock(options_mutex_);
+    user_timeout_ = user_timeout;
+  }
+  if (getState() == SocketState::Connected)
+  {
+    applyUserTimeout();
+  }
+}
+
+std::chrono::milliseconds TCPSocket::getUserTimeout() const
+{
+  std::lock_guard<std::mutex> lock(options_mutex_);
+  return user_timeout_;
 }
 
 void TCPSocket::setReconnectionTime(const std::chrono::milliseconds reconnection_time)

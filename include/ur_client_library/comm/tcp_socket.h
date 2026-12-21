@@ -24,6 +24,8 @@
 #include <cstdint>
 #include <string>
 #include <memory>
+#include <mutex>
+#include <optional>
 
 #include "ur_client_library/comm/socket_t.h"
 #include "ur_client_library/comm/unique_fd.h"
@@ -55,6 +57,20 @@ const std::string& socketStateToString(SocketState state);
  * \returns The duration split into seconds and microseconds
  */
 timeval toTimeval(const std::chrono::microseconds duration);
+
+/*!
+ * \brief Settings for the TCP keepalive probes of a TCPSocket.
+ *
+ * Without keepalive, a connection whose peer disappears without closing it (e.g. a cable is unplugged or the peer is
+ * powered off) is only noticed when data is sent. With keepalive, the connection is dropped after
+ * idle + count * interval without an answer from the peer.
+ */
+struct KeepaliveSettings
+{
+  std::chrono::seconds idle;      ///< Time without traffic before the first probe is sent
+  std::chrono::seconds interval;  ///< Time between two probes
+  int count;                      ///< Number of unanswered probes after which the connection is dropped
+};
 
 /*!
  * \brief Class for TCP socket abstraction
@@ -165,6 +181,14 @@ protected:
   }
 
   std::unique_ptr<timeval> recv_timeout_;
+
+  // Guards keepalive_ and user_timeout_, which are applied by the thread that connects.
+  mutable std::mutex options_mutex_;
+  std::optional<KeepaliveSettings> keepalive_;
+  std::chrono::milliseconds user_timeout_{ 0 };
+
+  void applyKeepalive(bool disable_if_unset);
+  void applyUserTimeout();
 
 public:
   /*!
@@ -383,6 +407,57 @@ public:
   {
     return connect_timeout_;
   }
+
+  /*!
+   * \brief Enables TCP keepalive probes.
+   *
+   * The settings apply to all following connect() and reconnect() calls and, if the socket is connected, also to
+   * the current connection. If the platform does not support setting one of the values, a warning is logged and the
+   * system default is used for it.
+   *
+   * \param settings Keepalive settings, all values must be positive
+   *
+   * \throws std::invalid_argument if a value in \p settings is not positive
+   */
+  void setKeepalive(const KeepaliveSettings& settings);
+
+  /*!
+   * \brief Disables TCP keepalive probes, which is the default.
+   *
+   * Applies to all following connections and, if the socket is connected, also to the current connection.
+   */
+  void disableKeepalive();
+
+  /*!
+   * \brief Getter for the keepalive settings.
+   *
+   * \returns The settings passed to setKeepalive(), or an empty optional if keepalive is disabled
+   */
+  std::optional<KeepaliveSettings> getKeepalive() const;
+
+  /*!
+   * \brief Sets how long sent data may remain unacknowledged before the connection is dropped (TCP_USER_TIMEOUT).
+   *
+   * Without it, a connection to a peer that stopped answering is only dropped after the TCP retransmissions are
+   * exhausted, which takes about 15 minutes on Linux. During that time, write() blocks once the send buffer is
+   * full. The timeout also limits how long keepalive probes may stay unanswered.
+   *
+   * The timeout applies to all following connect() and reconnect() calls and, if the socket is connected, also to
+   * the current connection. It is only supported on Linux; on other platforms a warning is logged when a non-zero
+   * timeout is applied.
+   *
+   * \param user_timeout Timeout, 0 (default) leaves it to the operating system
+   *
+   * \throws std::invalid_argument if \p user_timeout is negative or too large
+   */
+  void setUserTimeout(const std::chrono::milliseconds user_timeout);
+
+  /*!
+   * \brief Getter for the user timeout.
+   *
+   * \returns The user timeout, 0 if it is left to the operating system
+   */
+  std::chrono::milliseconds getUserTimeout() const;
 
   /*!
    * \brief Set reconnection time, if the server is unavailable during connection this will set the time before
