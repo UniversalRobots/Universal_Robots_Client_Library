@@ -155,10 +155,10 @@ void PrimaryClient::sendScriptBlocking(const std::string& program, const std::st
 
   RobotMode robot_mode = getRobotMode();
   std::chrono::milliseconds robot_mode_timeout(1000);
-  auto start_time = std::chrono::system_clock::now();
+  auto start_time = std::chrono::steady_clock::now();
   while (robot_mode == RobotMode::UNKNOWN)
   {
-    auto now = std::chrono::system_clock::now();
+    auto now = std::chrono::steady_clock::now();
     if (std::chrono::duration_cast<std::chrono::milliseconds>(now - start_time).count() > robot_mode_timeout.count())
     {
       throw TimeoutException("Robot mode not received within timeout. ", robot_mode_timeout);
@@ -237,7 +237,7 @@ void PrimaryClient::sendScriptMonitorExecution(const ScriptInfo& script_info, co
     return;
   }
 
-  const auto script_start_time = std::chrono::system_clock::now();
+  const auto script_start_time = std::chrono::steady_clock::now();
   // Ignore start delay if it is 0
   bool script_started = timeout == std::chrono::milliseconds(0) ? true : false;
   // Error codes and key messages are produced by the same pipeline thread, but they live in two
@@ -247,7 +247,7 @@ void PrimaryClient::sendScriptMonitorExecution(const ScriptInfo& script_info, co
   // observed, we don't return immediately when STOPPED is seen. Instead we record that fact and
   // keep draining the error / runtime exception queues for a short grace period.
   bool program_stopped = false;
-  std::chrono::system_clock::time_point program_stopped_time;
+  std::chrono::steady_clock::time_point program_stopped_time;
   const std::chrono::milliseconds post_stop_drain_period(100);
   while (true)
   {
@@ -382,7 +382,7 @@ void PrimaryClient::sendScriptMonitorExecution(const ScriptInfo& script_info, co
                            "runtime exception messages for up to %lld ms before reporting success.",
                            script_info.script_name.c_str(), static_cast<long long>(post_stop_drain_period.count()));
             program_stopped = true;
-            program_stopped_time = std::chrono::system_clock::now();
+            program_stopped_time = std::chrono::steady_clock::now();
             // STOPPED implies the script was started, otherwise the controller could not have
             // stopped it. This avoids a spurious "not started within timeout" failure if the
             // STARTED message was never observed in this loop.
@@ -403,7 +403,7 @@ void PrimaryClient::sendScriptMonitorExecution(const ScriptInfo& script_info, co
     // success once that grace period elapsed without any reportable issue.
     if (program_stopped)
     {
-      const auto now = std::chrono::system_clock::now();
+      const auto now = std::chrono::steady_clock::now();
       if (now - program_stopped_time >= post_stop_drain_period)
       {
         URCL_LOG_INFO("Script with name %s executed successfully", script_info.script_name.c_str());
@@ -412,7 +412,7 @@ void PrimaryClient::sendScriptMonitorExecution(const ScriptInfo& script_info, co
     }
     else
     {
-      const auto current_time = std::chrono::system_clock::now();
+      const auto current_time = std::chrono::steady_clock::now();
       const auto elapsed_time = std::chrono::duration_cast<std::chrono::milliseconds>(current_time - script_start_time);
 
       if (!script_started && elapsed_time > timeout)

@@ -272,9 +272,9 @@ TEST_F(StreamTest, connect_non_connected_robot)
 {
   RefusedPort refused;
   comm::URStream<rtde_interface::RTDEPackage> stream("127.0.0.1", refused.getPort());
-  auto start = std::chrono::system_clock::now();
+  auto start = std::chrono::steady_clock::now();
   EXPECT_FALSE(stream.connect(2, std::chrono::milliseconds(500)));
-  auto end = std::chrono::system_clock::now();
+  auto end = std::chrono::steady_clock::now();
   auto elapsed = end - start;
   // This is only a rough estimate, obviously
   EXPECT_LT(elapsed, std::chrono::milliseconds(7500));

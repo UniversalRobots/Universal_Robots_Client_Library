@@ -134,7 +134,7 @@ int main(int argc, char* argv[])
   auto instruction_executor = std::make_shared<urcl::InstructionExecutor>(g_my_robot->getUrDriver());
   instruction_executor->optimoveJ(g_joint_positions);
 
-  auto start_time = std::chrono::system_clock::now();
+  auto start_time = std::chrono::steady_clock::now();
   constexpr double timestep = 0.002;  // [s]
   double time = 0.0;
 
@@ -175,7 +175,7 @@ int main(int argc, char* argv[])
       return 1;
     }
     URCL_LOG_DEBUG("data_pkg:\n%s", data_pkg.toString().c_str());
-    if (second_to_run.count() > 0 && (std::chrono::system_clock::now() - start_time) > second_to_run)
+    if (second_to_run.count() > 0 && (std::chrono::steady_clock::now() - start_time) > second_to_run)
     {
       URCL_LOG_WARN("Time limit reached, stopping movement. This is expected on a simualted robot, as it doesn't move "
                     "to torque commands.");

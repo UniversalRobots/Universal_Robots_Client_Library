@@ -151,9 +151,9 @@ TEST_F(PrimaryClientTest, add_and_remove_consumer)
 
   EXPECT_NO_THROW(client_->start());
 
-  auto start_time = std::chrono::system_clock::now();
+  auto start_time = std::chrono::steady_clock::now();
   const auto timeout = std::chrono::seconds(5);
-  while (!calibration_consumer->isChecked() && std::chrono::system_clock::now() - start_time < timeout)
+  while (!calibration_consumer->isChecked() && std::chrono::steady_clock::now() - start_time < timeout)
   {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
@@ -293,10 +293,10 @@ TEST_F(PrimaryClientTest, test_configuration_data)
   EXPECT_NO_THROW(client_->start());
 
   // Once we connect to the primary client we should receive configuration data
-  auto start_time = std::chrono::system_clock::now();
+  auto start_time = std::chrono::steady_clock::now();
   const auto timeout = std::chrono::seconds(1);
   auto config_data = client_->getConfigurationData();
-  while (config_data == nullptr && std::chrono::system_clock::now() - start_time < timeout)
+  while (config_data == nullptr && std::chrono::steady_clock::now() - start_time < timeout)
   {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     config_data = client_->getConfigurationData();
@@ -323,9 +323,9 @@ TEST_F(PrimaryClientTest, test_robot_type)
   EXPECT_NO_THROW(client_->start(/*max_num_tries=*/0, reconnection_time));
 
   // Wait until we have received configuration data so that the robot type is known.
-  const auto start_time = std::chrono::system_clock::now();
+  const auto start_time = std::chrono::steady_clock::now();
   const auto timeout = std::chrono::seconds(60);
-  while (client_->getConfigurationData() == nullptr && std::chrono::system_clock::now() - start_time < timeout)
+  while (client_->getConfigurationData() == nullptr && std::chrono::steady_clock::now() - start_time < timeout)
   {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
@@ -340,10 +340,10 @@ TEST_F(PrimaryClientTest, test_kinematics_info)
   EXPECT_NO_THROW(client_->start());
 
   // Once we connect to the primary client we should receive kinematics info
-  auto start_time = std::chrono::system_clock::now();
+  auto start_time = std::chrono::steady_clock::now();
   const auto timeout = std::chrono::seconds(1);
   auto kinematics_info = client_->getKinematicsInfo();
-  while (kinematics_info == nullptr && std::chrono::system_clock::now() - start_time < timeout)
+  while (kinematics_info == nullptr && std::chrono::steady_clock::now() - start_time < timeout)
   {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     kinematics_info = client_->getKinematicsInfo();
@@ -419,9 +419,9 @@ TEST_F(PrimaryClientTest, test_get_robot_series)
   EXPECT_NO_THROW(client_->start());
 
   // Wait until we have received configuration data so that the robot type is known.
-  auto start_time = std::chrono::system_clock::now();
+  auto start_time = std::chrono::steady_clock::now();
   const auto timeout = std::chrono::seconds(2);
-  while (client_->getConfigurationData() == nullptr && std::chrono::system_clock::now() - start_time < timeout)
+  while (client_->getConfigurationData() == nullptr && std::chrono::steady_clock::now() - start_time < timeout)
   {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }

@@ -55,8 +55,8 @@ int main(int argc, char* argv[])
 
   std::cout << ss.str() << std::endl;
 
-  const auto start_time = std::chrono::system_clock::now();
-  while (second_to_run < 0 || std::chrono::system_clock::now() - start_time < std::chrono::seconds(second_to_run))
+  const auto start_time = std::chrono::steady_clock::now();
+  while (second_to_run < 0 || std::chrono::steady_clock::now() - start_time < std::chrono::seconds(second_to_run))
   {
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
   }

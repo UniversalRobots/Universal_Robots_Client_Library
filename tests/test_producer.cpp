@@ -108,9 +108,9 @@ TEST_F(ProducerTest, connect_non_connected_robot)
   parser.setExpectedLayoutHash(test::typedPackage(recipe, { DataType::DOUBLE }).layoutHash());
   comm::URProducer<rtde_interface::RTDEPackage> producer(stream, parser);
 
-  auto start = std::chrono::system_clock::now();
+  auto start = std::chrono::steady_clock::now();
   EXPECT_THROW(producer.setupProducer(2, std::chrono::milliseconds(500)), UrException);
-  auto end = std::chrono::system_clock::now();
+  auto end = std::chrono::steady_clock::now();
   auto elapsed = end - start;
   // This is only a rough estimate, obviously
   EXPECT_LT(elapsed, std::chrono::milliseconds(7500));
