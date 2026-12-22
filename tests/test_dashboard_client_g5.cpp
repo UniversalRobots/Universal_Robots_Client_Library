@@ -379,9 +379,9 @@ TEST_F(DashboardClientTestG5, connect_non_running_robot)
   std::unique_ptr<DashboardClient> dashboard_client;
   // We use an IP address on the integration_test's subnet
   dashboard_client.reset(new DashboardClient("192.168.56.123"));
-  auto start = std::chrono::system_clock::now();
+  auto start = std::chrono::steady_clock::now();
   EXPECT_FALSE(dashboard_client->connect(2, std::chrono::milliseconds(500)));
-  auto end = std::chrono::system_clock::now();
+  auto end = std::chrono::steady_clock::now();
   auto elapsed = end - start;
   // This is only a rough estimate, obviously.
   // Since this isn't done on the loopback device, trying to open a socket on a non-existing address

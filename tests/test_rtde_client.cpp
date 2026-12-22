@@ -661,9 +661,9 @@ TEST_F(RTDEClientTest, connect_non_running_robot)
   // Make sure that there's no simulator running exposing RTDE on localhost.
   client_.reset(
       new rtde_interface::RTDEClient("127.0.0.1", notifier_, resources_output_recipe_, resources_input_recipe_));
-  auto start = std::chrono::system_clock::now();
+  auto start = std::chrono::steady_clock::now();
   EXPECT_THROW(client_->init(2, std::chrono::milliseconds(50), 1), UrException);
-  auto end = std::chrono::system_clock::now();
+  auto end = std::chrono::steady_clock::now();
   auto elapsed = end - start;
   // This is only a rough estimate, obviously.
   // Since this isn't done on the loopback device, trying to open a socket on a non-existing address
@@ -787,9 +787,9 @@ TEST_F(RTDEClientTest, test_initialization)
 
   URCL_LOG_INFO("Starting initialization timing test");
   client_.reset(new rtde_interface::RTDEClient("127.0.0.1", notifier_, resources_output_recipe_, {}));
-  auto start = std::chrono::system_clock::now();
+  auto start = std::chrono::steady_clock::now();
   EXPECT_THROW(client_->init(2, std::chrono::milliseconds(10), 2, std::chrono::milliseconds(10)), UrException);
-  auto end = std::chrono::system_clock::now();
+  auto end = std::chrono::steady_clock::now();
   auto elapsed = end - start;
   EXPECT_GE(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count(), 20);
 }

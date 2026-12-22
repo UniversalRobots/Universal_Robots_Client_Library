@@ -91,8 +91,8 @@ int main(int argc, char* argv[])
   // This will move the robot downward in the z direction of the base until a tool contact is detected or seconds_to_run
   // is reached
   const vector6d_t tcp_speed = { 0.0, 0.0, -0.02, 0.0, 0.0, 0.0 };
-  auto start_time = std::chrono::system_clock::now();
-  while (second_to_run.count() < 0 || (std::chrono::system_clock::now() - start_time) < second_to_run)
+  auto start_time = std::chrono::steady_clock::now();
+  while (second_to_run.count() < 0 || (std::chrono::steady_clock::now() - start_time) < second_to_run)
   {
     // Setting the RobotReceiveTimeout time is for example purposes only. This will make the example running more
     // reliable on non-realtime systems. Use with caution in productive applications.
