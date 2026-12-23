@@ -48,6 +48,14 @@
 #  include <unistd.h>
 #endif
 
+#ifndef _WIN32
+#  include <arpa/inet.h>
+#  include <netinet/in.h>
+#  include <netinet/tcp.h>
+#  include <sys/socket.h>
+#  include <csignal>
+#endif
+
 using namespace urcl;
 
 #ifdef __linux__
@@ -804,6 +812,130 @@ TEST_F(TCPSocketTest, set_connect_timeout_rejects_negative_values)
   EXPECT_EQ(client_->getConnectTimeout(), std::chrono::milliseconds(750));
 }
 
+namespace
+{
+int getIntSocketOption(socket_t fd, int level, int name)
+{
+  int value = -1;
+  socklen_t len = sizeof(value);
+  EXPECT_EQ(getsockopt(fd, level, name, reinterpret_cast<char*>(&value), &len), 0);
+  return value;
+}
+
+// Checks the socket options that the platform supports.
+void expectKeepalive(socket_t fd, const comm::KeepaliveSettings& settings)
+{
+  // BSD-like systems report a boolean option as its flag value, so only check for non-zero.
+  EXPECT_NE(getIntSocketOption(fd, SOL_SOCKET, SO_KEEPALIVE), 0);
+#if defined(TCP_KEEPIDLE)
+  EXPECT_EQ(getIntSocketOption(fd, IPPROTO_TCP, TCP_KEEPIDLE), settings.idle.count());
+#elif defined(TCP_KEEPALIVE)
+  EXPECT_EQ(getIntSocketOption(fd, IPPROTO_TCP, TCP_KEEPALIVE), settings.idle.count());
+#endif
+#ifdef TCP_KEEPINTVL
+  EXPECT_EQ(getIntSocketOption(fd, IPPROTO_TCP, TCP_KEEPINTVL), settings.interval.count());
+#endif
+#ifdef TCP_KEEPCNT
+  EXPECT_EQ(getIntSocketOption(fd, IPPROTO_TCP, TCP_KEEPCNT), settings.count);
+#endif
+}
+}  // namespace
+
+TEST_F(TCPSocketTest, keepalive_and_user_timeout_are_disabled_by_default)
+{
+  EXPECT_FALSE(client_->getKeepalive().has_value());
+  EXPECT_EQ(client_->getUserTimeout(), std::chrono::milliseconds::zero());
+
+  ASSERT_TRUE(client_->connect());
+  EXPECT_EQ(getIntSocketOption(client_->getSocketFD(), SOL_SOCKET, SO_KEEPALIVE), 0);
+}
+
+TEST_F(TCPSocketTest, get_keepalive_returns_the_set_one)
+{
+  client_->setKeepalive({ std::chrono::seconds(5), std::chrono::seconds(2), 4 });
+  const auto keepalive = client_->getKeepalive();
+  ASSERT_TRUE(keepalive.has_value());
+  EXPECT_EQ(keepalive->idle, std::chrono::seconds(5));
+  EXPECT_EQ(keepalive->interval, std::chrono::seconds(2));
+  EXPECT_EQ(keepalive->count, 4);
+
+  client_->disableKeepalive();
+  EXPECT_FALSE(client_->getKeepalive().has_value());
+}
+
+TEST_F(TCPSocketTest, set_keepalive_rejects_values_that_are_not_positive)
+{
+  const comm::KeepaliveSettings valid{ std::chrono::seconds(5), std::chrono::seconds(2), 4 };
+  client_->setKeepalive(valid);
+
+  EXPECT_THROW(client_->setKeepalive({ std::chrono::seconds(0), std::chrono::seconds(2), 4 }), std::invalid_argument);
+  EXPECT_THROW(client_->setKeepalive({ std::chrono::seconds(5), std::chrono::seconds(-1), 4 }), std::invalid_argument);
+  EXPECT_THROW(client_->setKeepalive({ std::chrono::seconds(5), std::chrono::seconds(2), 0 }), std::invalid_argument);
+  EXPECT_THROW(client_->setKeepalive({ std::chrono::seconds(1LL << 40), std::chrono::seconds(2), 4 }),
+               std::invalid_argument);
+
+  const auto keepalive = client_->getKeepalive();
+  ASSERT_TRUE(keepalive.has_value());
+  EXPECT_EQ(keepalive->idle, valid.idle);
+  EXPECT_EQ(keepalive->interval, valid.interval);
+  EXPECT_EQ(keepalive->count, valid.count);
+}
+
+TEST_F(TCPSocketTest, keepalive_is_applied_to_every_new_connection)
+{
+  const comm::KeepaliveSettings settings{ std::chrono::seconds(7), std::chrono::seconds(3), 5 };
+  client_->setKeepalive(settings);
+
+  ASSERT_TRUE(client_->connect());
+  expectKeepalive(client_->getSocketFD(), settings);
+
+  client_->close();
+  ASSERT_TRUE(client_->connect());
+  expectKeepalive(client_->getSocketFD(), settings);
+}
+
+TEST_F(TCPSocketTest, keepalive_can_be_changed_on_a_connected_socket)
+{
+  ASSERT_TRUE(client_->connect());
+
+  const comm::KeepaliveSettings settings{ std::chrono::seconds(9), std::chrono::seconds(4), 2 };
+  client_->setKeepalive(settings);
+  expectKeepalive(client_->getSocketFD(), settings);
+
+  client_->disableKeepalive();
+  EXPECT_EQ(getIntSocketOption(client_->getSocketFD(), SOL_SOCKET, SO_KEEPALIVE), 0);
+}
+
+TEST_F(TCPSocketTest, set_user_timeout)
+{
+  client_->setUserTimeout(std::chrono::milliseconds(1500));
+  EXPECT_EQ(client_->getUserTimeout(), std::chrono::milliseconds(1500));
+
+  EXPECT_THROW(client_->setUserTimeout(std::chrono::milliseconds(-1)), std::invalid_argument);
+  EXPECT_THROW(client_->setUserTimeout(std::chrono::milliseconds(1LL << 40)), std::invalid_argument);
+  EXPECT_EQ(client_->getUserTimeout(), std::chrono::milliseconds(1500));
+}
+
+#ifdef TCP_USER_TIMEOUT
+TEST_F(TCPSocketTest, user_timeout_is_applied_to_every_new_connection_and_while_connected)
+{
+  client_->setUserTimeout(std::chrono::milliseconds(1500));
+  ASSERT_TRUE(client_->connect());
+  EXPECT_EQ(getIntSocketOption(client_->getSocketFD(), IPPROTO_TCP, TCP_USER_TIMEOUT), 1500);
+
+  client_->setUserTimeout(std::chrono::milliseconds(2500));
+  EXPECT_EQ(getIntSocketOption(client_->getSocketFD(), IPPROTO_TCP, TCP_USER_TIMEOUT), 2500);
+
+  client_->setUserTimeout(std::chrono::milliseconds::zero());
+  EXPECT_EQ(getIntSocketOption(client_->getSocketFD(), IPPROTO_TCP, TCP_USER_TIMEOUT), 0);
+
+  client_->setUserTimeout(std::chrono::milliseconds(3500));
+  client_->close();
+  ASSERT_TRUE(client_->connect());
+  EXPECT_EQ(getIntSocketOption(client_->getSocketFD(), IPPROTO_TCP, TCP_USER_TIMEOUT), 3500);
+}
+#endif
+
 TEST_F(TCPSocketTest, connect_with_connect_timeout)
 {
   client_->setConnectTimeout(std::chrono::seconds(1));
@@ -1296,3 +1428,53 @@ int main(int argc, char* argv[])
 
   return RUN_ALL_TESTS();
 }
+
+#ifndef _WIN32
+TEST(TCPSocketSigpipeTest, write_to_connection_closed_by_peer_does_not_raise_sigpipe)
+{
+  // SIGPIPE terminates the process by default. Make sure the default is in effect, so that the test
+  // would be killed instead of passing if write() raised it.
+  struct sigaction default_action{};
+  default_action.sa_handler = SIG_DFL;
+  struct sigaction previous_action{};
+  ASSERT_EQ(::sigaction(SIGPIPE, &default_action, &previous_action), 0);
+
+  const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
+  ASSERT_GE(listener, 0);
+  sockaddr_in address{};
+  address.sin_family = AF_INET;
+  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  ASSERT_EQ(::bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
+  ASSERT_EQ(::listen(listener, 1), 0);
+  socklen_t address_len = sizeof(address);
+  ASSERT_EQ(::getsockname(listener, reinterpret_cast<sockaddr*>(&address), &address_len), 0);
+
+  comm::TCPSocket client;
+  ASSERT_TRUE(client.connect("127.0.0.1", ntohs(address.sin_port), 1));
+  const int peer = ::accept(listener, nullptr, nullptr);
+  ASSERT_GE(peer, 0);
+  // Close with a reset, so that the next write fails right away.
+  const linger reset{ 1, 0 };
+  ASSERT_EQ(::setsockopt(peer, SOL_SOCKET, SO_LINGER, &reset, sizeof(reset)), 0);
+  ::close(peer);
+  ::close(listener);
+
+  const uint8_t data[64] = {};
+  size_t written = 0;
+  bool write_failed = false;
+  for (int i = 0; i < 100 && !write_failed; ++i)
+  {
+    write_failed = !client.write(data, sizeof(data), written);
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  EXPECT_TRUE(write_failed);
+  // The first write after the reset may only report the reset. Writing again fails with EPIPE, which
+  // is where SIGPIPE would be raised.
+  for (int i = 0; i < 3; ++i)
+  {
+    EXPECT_FALSE(client.write(data, sizeof(data), written));
+  }
+
+  ::sigaction(SIGPIPE, &previous_action, nullptr);
+}
+#endif  // _WIN32
