@@ -201,11 +201,16 @@ bool TCPSocket::startConnectionAttempt(StateGeneration& connection_attempt)
 void TCPSocket::setupOptions()
 {
   constexpr int flag = 1;
-  setSocketOptionAndWarnOnError(socket_fd_.get(), IPPROTO_TCP, TCP_NODELAY, &flag, sizeof(flag), "TCP_NODELAY");
+  setSocketOptionAndWarnOnError(getSocketFD(), IPPROTO_TCP, TCP_NODELAY, &flag, sizeof(flag), "TCP_NODELAY");
+
+#ifdef SO_NOSIGPIPE
+  // A concurrent disconnect may shut down a socket still held by a pending read.
+  setSocketOptionAndWarnOnError(getSocketFD(), SOL_SOCKET, SO_NOSIGPIPE, &flag, sizeof(flag), "SO_NOSIGPIPE");
+#endif
 
   // macOS does not have TCP_QUICKACK
 #ifdef TCP_QUICKACK
-  setSocketOptionAndWarnOnError(socket_fd_.get(), IPPROTO_TCP, TCP_QUICKACK, &flag, sizeof(flag), "TCP_QUICKACK");
+  setSocketOptionAndWarnOnError(getSocketFD(), IPPROTO_TCP, TCP_QUICKACK, &flag, sizeof(flag), "TCP_QUICKACK");
 #endif
 
   if (recv_timeout_ != nullptr)
@@ -213,9 +218,9 @@ void TCPSocket::setupOptions()
 #ifdef _WIN32
     DWORD value = recv_timeout_->tv_sec * 1000;
     value += recv_timeout_->tv_usec / 1000;
-    setSocketOptionAndWarnOnError(socket_fd_.get(), SOL_SOCKET, SO_RCVTIMEO, &value, sizeof(value), "SO_RCVTIMEO");
+    setSocketOptionAndWarnOnError(getSocketFD(), SOL_SOCKET, SO_RCVTIMEO, &value, sizeof(value), "SO_RCVTIMEO");
 #else
-    setSocketOptionAndWarnOnError(socket_fd_.get(), SOL_SOCKET, SO_RCVTIMEO, recv_timeout_.get(), sizeof(timeval),
+    setSocketOptionAndWarnOnError(getSocketFD(), SOL_SOCKET, SO_RCVTIMEO, recv_timeout_.get(), sizeof(timeval),
                                   "SO_RCVTIMEO");
 #endif
   }
@@ -342,16 +347,18 @@ bool TCPSocket::setupInternal(const std::string& host, const int port, const siz
     // loop through the list of addresses until we find one that's connectable
     for (struct addrinfo* p = result; p != nullptr && std::chrono::steady_clock::now() < deadline; p = p->ai_next)
     {
-      socket_fd_.reset(::socket(p->ai_family, p->ai_socktype, p->ai_protocol));
+      auto socket = std::make_shared<UniqueFd>();
+      socket->reset(::socket(p->ai_family, p->ai_socktype, p->ai_protocol));
+      replaceSocket(std::move(socket));
 
-      if (socket_fd_.get() != -1 && openInterruptible(socket_fd_.get(), p->ai_addr, p->ai_addrlen, deadline, timed_out))
+      if (getSocketFD() != -1 && openInterruptible(getSocketFD(), p->ai_addr, p->ai_addrlen, deadline, timed_out))
       {
         connected = true;
         break;
       }
 
       // Close right away, so a timed-out request cannot still be accepted during the back-off.
-      socket_fd_.reset();
+      replaceSocket();
 
       if (isStopRequested())
       {
@@ -373,7 +380,7 @@ bool TCPSocket::setupInternal(const std::string& host, const int port, const siz
       if (++connect_counter >= max_num_tries && max_num_tries > 0)
       {
         URCL_LOG_ERROR("Failed to establish connection for %s:%d after %d tries", host.c_str(), port, max_num_tries);
-        socket_fd_.reset();
+        replaceSocket();
         return false;
       }
       else
@@ -394,7 +401,7 @@ bool TCPSocket::setupInternal(const std::string& host, const int port, const siz
         }
         if (isStopRequested())
         {
-          socket_fd_.reset();
+          replaceSocket();
           return false;
         }
       }
@@ -485,6 +492,30 @@ bool TCPSocket::setTargetStateUnlessStopRequested(SocketState desired)
   return false;  // a deliberate disconnect() is in effect; target_state_ left untouched
 }
 
+std::shared_ptr<const UniqueFd> TCPSocket::socketSnapshot() const
+{
+  std::lock_guard<std::mutex> lock(socket_mutex_);
+  return socket_fd_;
+}
+
+void TCPSocket::replaceSocket(std::shared_ptr<const UniqueFd> replacement)
+{
+  {
+    std::lock_guard<std::mutex> lock(socket_mutex_);
+    socket_fd_.swap(replacement);
+  }
+  const auto& previous = replacement;
+  if (previous && previous.use_count() > 1 && previous->get() != INVALID_SOCKET)
+  {
+    // Wake blocked readers without releasing the descriptor for reuse before their recv() returns.
+#ifdef _WIN32
+    ::shutdown(previous->get(), SD_BOTH);
+#else
+    ::shutdown(previous->get(), SHUT_RDWR);
+#endif
+  }
+}
+
 void TCPSocket::close()
 {
   if (getState() != SocketState::Closed)
@@ -493,7 +524,7 @@ void TCPSocket::close()
     target_state_ = SocketState::Closed;
     setState(SocketState::Disconnecting);
   }
-  socket_fd_.reset();
+  replaceSocket();
   setState(SocketState::Closed);
 }
 
@@ -501,7 +532,8 @@ std::string TCPSocket::getIP() const
 {
   sockaddr_in name;
   socklen_t len = sizeof(name);
-  int res = ::getsockname(socket_fd_.get(), (sockaddr*)&name, &len);
+  const auto socket = socketSnapshot();
+  int res = ::getsockname(socket ? socket->get() : INVALID_SOCKET, (sockaddr*)&name, &len);
 
   if (res < 0)
   {
@@ -539,7 +571,12 @@ bool TCPSocket::read(uint8_t* buf, const size_t buf_len, size_t& read)
     state_generation_.compare_exchange_strong(expected, makeStateGeneration(SocketState::LostConnection, read_state));
   };
 
-  ssize_t res = receive(socket_fd_.get(), buf, buf_len);
+  // A reconnect between the state and descriptor loads must not redirect this read to the new peer.
+  const auto socket = socketSnapshot();
+  if (!socket || state_generation_.load() != read_state)
+    return false;
+
+  ssize_t res = receive(socket->get(), buf, buf_len);
 
   if (res == 0)
   {
@@ -582,7 +619,9 @@ bool TCPSocket::write(const uint8_t* buf, const size_t buf_len, size_t& written)
 {
   written = 0;
 
-  if (getState() != SocketState::Connected)
+  const StateGeneration write_state = state_generation_.load();
+  const auto socket = socketSnapshot();
+  if (stateFrom(write_state) != SocketState::Connected || !socket || state_generation_.load() != write_state)
   {
     URCL_LOG_ERROR("Attempt to write on a non-connected socket");
     return false;
@@ -593,8 +632,8 @@ bool TCPSocket::write(const uint8_t* buf, const size_t buf_len, size_t& written)
   // handle partial sends
   while (written < buf_len)
   {
-    ssize_t sent =
-        ::send(socket_fd_.get(), reinterpret_cast<const char*>(buf + written), static_cast<socklen_t>(remaining), 0);
+    ssize_t sent = ::send(socket->get(), reinterpret_cast<const char*>(buf + written),
+                          static_cast<socklen_t>(remaining), MSG_NOSIGNAL);
 
     if (sent <= 0)
     {
@@ -656,9 +695,9 @@ void TCPSocket::applyReceiveTimeoutSilently() noexcept
 #ifdef _WIN32
   DWORD value = recv_timeout_->tv_sec * 1000;
   value += recv_timeout_->tv_usec / 1000;
-  ur_setsockopt(socket_fd_.get(), SOL_SOCKET, SO_RCVTIMEO, &value, sizeof(value));
+  ur_setsockopt(getSocketFD(), SOL_SOCKET, SO_RCVTIMEO, &value, sizeof(value));
 #else
-  ur_setsockopt(socket_fd_.get(), SOL_SOCKET, SO_RCVTIMEO, recv_timeout_.get(), sizeof(timeval));
+  ur_setsockopt(getSocketFD(), SOL_SOCKET, SO_RCVTIMEO, recv_timeout_.get(), sizeof(timeval));
 #endif
 }
 

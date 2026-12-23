@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <string>
 #include <memory>
+#include <mutex>
 
 #include "ur_client_library/comm/socket_t.h"
 #include "ur_client_library/comm/unique_fd.h"
@@ -66,7 +67,12 @@ private:
   static constexpr StateGeneration STATE_MASK = 0xff;
   static constexpr StateGeneration GENERATION_INCREMENT = STATE_MASK + 1;
 
-  UniqueFd socket_fd_;
+  // Publish a fresh owner for each socket. An in-flight read keeps its descriptor alive across close().
+  mutable std::mutex socket_mutex_;
+  std::shared_ptr<const UniqueFd> socket_fd_;
+  std::shared_ptr<const UniqueFd> socketSnapshot() const;
+  void replaceSocket(std::shared_ptr<const UniqueFd> replacement = {});
+
   // State and connection generation share one atomic value. This lets a read that failed on an
   // old connection change only that connection's state, rather than a newly reconnected socket.
   std::atomic<StateGeneration> state_generation_;
@@ -221,7 +227,8 @@ public:
    */
   socket_t getSocketFD()
   {
-    return socket_fd_.get();
+    const auto socket = socketSnapshot();
+    return socket ? socket->get() : INVALID_SOCKET;
   }
 
   /*!
