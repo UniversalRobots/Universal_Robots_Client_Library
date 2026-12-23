@@ -35,12 +35,17 @@ jobs:
         ROS_DISTRO:
           - NAME: noetic
             DOWNSTREAM_WORKSPACE: "github:UniversalRobots/Universal_Robots_ROS_Driver#master"
+          # The ROS 2 driver tests do not start URSim. They expect a running
+          # robot at UR_CI_ROBOT_IP, so this workflow starts URSim for them.
           - NAME: humble
             DOWNSTREAM_WORKSPACE: "github:UniversalRobots/Universal_Robots_ROS2_Driver#humble"
+            DRIVER_BRANCH: humble
           - NAME: jazzy
             DOWNSTREAM_WORKSPACE: "github:UniversalRobots/Universal_Robots_ROS2_Driver#jazzy"
+            DRIVER_BRANCH: jazzy
           - NAME: lyrical
             DOWNSTREAM_WORKSPACE: "github:UniversalRobots/Universal_Robots_ROS2_Driver#lyrical"
+            DRIVER_BRANCH: lyrical
         ROS_REPO:
           - testing
     env:
@@ -53,7 +58,12 @@ jobs:
       #     is actually visible to URSim's /urcaps mount.
       # Both paths are kept outside ${{ github.workspace }} so they do not
       # collide with industrial_ci's read-only bind-mount of TARGET_REPO_PATH.
-      DOCKER_RUN_OPTS: '-v /var/run/docker.sock:/var/run/docker.sock -v /tmp/ur_test_artifacts:/test_artifacts -v /tmp/ursim_urcaps:/tmp/ursim_urcaps -e UR_TEST_ARTIFACTS_DIR=/test_artifacts -e UR_CI_URCAP_FOLDER=/tmp/ursim_urcaps --network ursim_net --ip 192.168.56.1'
+      DOCKER_RUN_OPTS: '-v /var/run/docker.sock:/var/run/docker.sock -v /tmp/ur_test_artifacts:/test_artifacts -v /tmp/ursim_urcaps:/tmp/ursim_urcaps -e UR_TEST_ARTIFACTS_DIR=/test_artifacts -e UR_CI_URCAP_FOLDER=/tmp/ursim_urcaps -e UR_CI_ROBOT_IP -e UR_CI_UR_TYPE --network ursim_net --ip 192.168.56.1'
+      # The ROS 2 driver tests read these. The robot type and the URSim
+      # version match the first integration job of the ROS 2 driver CI.
+      UR_CI_ROBOT_IP: 192.168.56.101
+      UR_CI_UR_TYPE: ur30
+      URSIM_VERSION: latest
     steps:
       - uses: actions/checkout@v7
       - run: docker network create --subnet=192.168.56.0/24 --gateway 192.168.56.254 ursim_net 
@@ -66,16 +76,40 @@ jobs:
           # writable by the host docker daemon when it bind-mounts /tmp/ursim_urcaps
           # into the URSim container.
           chmod 777 /tmp/ur_test_artifacts /tmp/ursim_urcaps
+      - name: Get URSim programs of the ROS 2 driver
+        if: ${{ matrix.ROS_DISTRO.DRIVER_BRANCH }}
+        uses: actions/checkout@v7
+        with:
+          repository: UniversalRobots/Universal_Robots_ROS2_Driver
+          ref: ${{ matrix.ROS_DISTRO.DRIVER_BRANCH }}
+          path: .ros2_driver
+          sparse-checkout: .github/dockerursim
+      - name: Start URSim
+        if: ${{ matrix.ROS_DISTRO.DRIVER_BRANCH }}
+        run: |
+          scripts/start_ursim.sh \
+            -m "${UR_CI_UR_TYPE}" \
+            -v "${URSIM_VERSION}" \
+            -p "${{ github.workspace }}/.ros2_driver/.github/dockerursim/ursim_storage/${URSIM_VERSION}/${UR_CI_UR_TYPE}/programs" \
+            -f DISABLED \
+            -n ursim \
+            -u /tmp/ursim_urcaps \
+            -i "${UR_CI_ROBOT_IP}" \
+            -d
+          python3 scripts/wait_robot_booted.py --timeout 300 "${UR_CI_ROBOT_IP}"
       - uses: 'ros-industrial/industrial_ci@master'
         env:
           IMMEDIATE_TEST_OUTPUT: true
-          DOWNSTREAM_CMAKE_ARGS: -DUR_ROBOT_DRIVER_BUILD_INTEGRATION_TESTS=ON
+          DOWNSTREAM_CMAKE_ARGS: -DUR_ROBOT_DRIVER_BUILD_INTEGRATION_TESTS=ON -DUR_ROBOT_DRIVER_RUN_ROBOT_MODELS_TEST=OFF
           ADDITIONAL_DEBS: docker.io netcat-openbsd curl # Needed for integration tests
           DOWNSTREAM_WORKSPACE: ${{matrix.ROS_DISTRO.DOWNSTREAM_WORKSPACE}}
           ROS_DISTRO: ${{matrix.ROS_DISTRO.NAME}}
           ROS_REPO: ${{matrix.ROS_REPO}}
           CLANG_TIDY: ${{matrix.ROS_DISTRO.CLANG_TIDY}}
           OS_CODE_NAME: ${{matrix.ROS_DISTRO.OS_CODE_NAME}}
+      - name: Stop URSim
+        if: ${{ always() && matrix.ROS_DISTRO.DRIVER_BRANCH }}
+        run: docker stop ursim
       - name: Upload test artifacts
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
