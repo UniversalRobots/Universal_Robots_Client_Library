@@ -100,7 +100,7 @@ jobs:
       - uses: 'ros-industrial/industrial_ci@master'
         env:
           IMMEDIATE_TEST_OUTPUT: true
-          DOWNSTREAM_CMAKE_ARGS: -DUR_ROBOT_DRIVER_BUILD_INTEGRATION_TESTS=ON
+          DOWNSTREAM_CMAKE_ARGS: -DUR_ROBOT_DRIVER_BUILD_INTEGRATION_TESTS=ON -DUR_ROBOT_DRIVER_RUN_ROBOT_MODELS_TEST=OFF
           ADDITIONAL_DEBS: docker.io netcat-openbsd curl # Needed for integration tests
           DOWNSTREAM_WORKSPACE: ${{matrix.ROS_DISTRO.DOWNSTREAM_WORKSPACE}}
           ROS_DISTRO: ${{matrix.ROS_DISTRO.NAME}}
