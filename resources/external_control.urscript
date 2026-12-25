@@ -307,6 +307,11 @@ global cmd_servo_qd = ZERO_JOINT_VECTOR
 global cmd_torque = ZERO_JOINT_VECTOR
 global cmd_servo_q = get_joint_positions()
 global cmd_servo_q_last = cmd_servo_q
+global received_servo_q_latest = get_joint_positions()
+global received_servo_q_prev = received_servo_q_latest
+global num_received_servo_q = 0
+global steps_between_received_servo_q = 0
+global step_counter_between_received_servo_q = 0
 global cmd_twist = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 global extrapolate_count = 0
 global extrapolate_max_count = 0
@@ -399,25 +404,48 @@ def terminateProgram():
   halt
 end
 
+def updateServoSetpoints(q):
+  cmd_servo_q_last = cmd_servo_q
+  cmd_servo_q = q
+  received_servo_q_prev = received_servo_q_latest
+  received_servo_q_latest = q
+  # Record the number of steps between this command and the last
+  if step_counter_between_received_servo_q > 0:
+    steps_between_received_servo_q = step_counter_between_received_servo_q
+    step_counter_between_received_servo_q = 0
+  else:
+    steps_between_received_servo_q = 1
+  end
+  if num_received_servo_q < 2:
+    num_received_servo_q = num_received_servo_q + 1
+  end
+end
+
 def set_servo_setpoint(q):
   cmd_servo_state = SERVO_RUNNING
   if targetWithinLimits(cmd_servo_q, q, steptime):
-    cmd_servo_q_last = cmd_servo_q
-    cmd_servo_q = q
+    updateServoSetpoints(q)
+
   # If the target has been interpolating too far away from the robot, so it would trigger the limit
   # check, but the target is close to where the robot currently is, also accept the command.
   # This can, for example, happen if a command series was too fast for the robot to follow, which
   # triggers a path deviation on the commanding side and that is mitigated by a hold-position
   # command.
   elif targetWithinLimits(get_joint_positions(), q, steptime):
-    cmd_servo_q_last = cmd_servo_q
-    cmd_servo_q = q
+    num_received_servo_q = 0
+    updateServoSetpoints(q)
   end
 end
 
 def extrapolate():
-  cmd_servo_q_last = cmd_servo_q
-  cmd_servo_q = cmd_servo_q + (get_target_joint_speeds() * steptime)
+  # If we have two commands, use those to extrapolate instead of the target joint speeds. Should give a better estimation during cycles with missing commands
+  if num_received_servo_q >= 2 and steps_between_received_servo_q > 0:
+    cmd_servo_q_last = cmd_servo_q
+    cmd_servo_q = cmd_servo_q + (((received_servo_q_latest - received_servo_q_prev) / (steps_between_received_servo_q * get_steptime())) * get_steptime())
+  else:
+    cmd_servo_q_last = cmd_servo_q
+    cmd_servo_q = cmd_servo_q + (get_target_joint_speeds() * steptime)
+  end
   return cmd_servo_q
 end
 
@@ -434,6 +462,9 @@ thread servoThread():
     state = cmd_servo_state
     if cmd_servo_state > SERVO_UNINITIALIZED:
       cmd_servo_state = SERVO_IDLE
+    end
+    if num_received_servo_q > 0:
+      step_counter_between_received_servo_q = step_counter_between_received_servo_q + 1
     end
 
     if do_extrapolate:
@@ -991,6 +1022,9 @@ thread servoThreadP():
     if cmd_servo_state > SERVO_UNINITIALIZED:
       cmd_servo_state = SERVO_IDLE
     end
+    if num_received_servo_q > 0:
+      step_counter_between_received_servo_q = step_counter_between_received_servo_q + 1
+    end
 
     if do_extrapolate:
       extrapolate_count = extrapolate_count + 1
@@ -1260,6 +1294,10 @@ while control_mode > MODE_STOPPED:
         join thread_move
       end
       if control_mode == MODE_SERVOJ:
+        steps_between_received_servo_q = 0
+        step_counter_between_received_servo_q = 0
+        num_received_servo_q = 0
+        steps_between_received_servo_q = 0
         cmd_servo_q = get_joint_positions()
         thread_move = run servoThread()
       elif control_mode == MODE_SPEEDJ:
@@ -1273,6 +1311,10 @@ while control_mode > MODE_STOPPED:
       elif control_mode == MODE_SPEEDL:
         thread_move = run speedlThread()
       elif control_mode == MODE_POSE:
+        steps_between_received_servo_q = 0
+        step_counter_between_received_servo_q = 0
+        num_received_servo_q = 0
+        steps_between_received_servo_q = 0
         cmd_servo_q = get_joint_positions()
         thread_move = run servoThreadP()
       elif control_mode == MODE_IDLE:
