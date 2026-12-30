@@ -690,7 +690,13 @@ void PrimaryClient::commandUnlockProtectiveStop(const bool validate, const std::
   {
     try
     {
-      waitFor([this]() { return consumer_->getRobotModeData()->is_protective_stopped_ == false; }, timeout);
+      waitFor(
+          [this]() {
+            // As long as no robot mode data has been received the release cannot be confirmed.
+            const std::shared_ptr<RobotModeData> robot_mode_data = consumer_->getRobotModeData();
+            return robot_mode_data != nullptr && !robot_mode_data->is_protective_stopped_;
+          },
+          timeout);
     }
     catch (const TimeoutException&)
     {
