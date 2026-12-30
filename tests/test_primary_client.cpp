@@ -414,6 +414,18 @@ TEST_F(PrimaryClientFakeTest, test_hardware_info_accessors_and_robot_type_fallba
   EXPECT_EQ(client_->getToolFlangeType(), ToolFlangeType::V2);
 }
 
+TEST_F(PrimaryClientFakeTest, test_unlock_protective_stop_without_robot_mode_data)
+{
+  // The fake server did not send any robot mode data, yet. Hence, the release of the protective
+  // stop cannot be confirmed.
+  ASSERT_EQ(client_->getRobotModeData(), nullptr);
+  EXPECT_THROW(client_->commandUnlockProtectiveStop(true, std::chrono::milliseconds(200)), TimeoutException);
+
+  // With robot mode data reporting no protective stop the release gets confirmed.
+  ASSERT_TRUE(server_->sendRobotModeData(RobotMode::RUNNING, true, true, true, false, false));
+  EXPECT_NO_THROW(client_->commandUnlockProtectiveStop(true, std::chrono::milliseconds(1000)));
+}
+
 TEST_F(PrimaryClientTest, test_get_robot_series)
 {
   EXPECT_NO_THROW(client_->start());
