@@ -79,6 +79,24 @@ std::string extractPolyScopeVersionToken(const std::string& response)
   }
   return token;
 }
+
+// File names are sent to the dashboard server as plain text, but its answer is checked with a
+// regular expression. Escaping the characters with a special meaning makes them match literally.
+std::string escapeRegex(const std::string& text)
+{
+  static const std::string special_characters = R"(\^$.|?*+()[]{})";
+  std::string escaped;
+  escaped.reserve(text.size());
+  for (const char character : text)
+  {
+    if (special_characters.find(character) != std::string::npos)
+    {
+      escaped.push_back('\\');
+    }
+    escaped.push_back(character);
+  }
+  return escaped;
+}
 }  // namespace
 
 std::unordered_map<std::string, DashboardCommandG5> DashboardClientImplG5::g_command_list{
@@ -542,11 +560,12 @@ DashboardResponse DashboardClientImplG5::commandLoadProgram(const std::string& p
   DashboardResponse response;
   try
   {
-    response.message =
-        sendRequestString("load", "(?:Loading program: ).*(?:" + program_file_name + ").*", program_file_name);
+    response.message = sendRequestString("load", "(?:Loading program: ).*(?:" + escapeRegex(program_file_name) + ").*",
+                                         program_file_name);
     response.ok = true;
     response.data["program_name"] = program_file_name;
-    if (!waitForReply("programState", "STOPPED " + std::filesystem::path{ program_file_name }.filename().string()))
+    if (!waitForReply("programState",
+                      "STOPPED " + escapeRegex(std::filesystem::path{ program_file_name }.filename().string())))
     {
       response.ok = false;
       response.message = "Failed to load program. Expected 'programState' to be 'STOPPED " +
@@ -566,9 +585,9 @@ DashboardResponse DashboardClientImplG5::commandLoadInstallation(const std::stri
   DashboardResponse response;
   try
   {
-    response.message =
-        sendRequestString("load installation", "(?:Loading installation: ).*(?:" + installation_file_name + ").*",
-                          installation_file_name);
+    response.message = sendRequestString(
+        "load installation", "(?:Loading installation: ).*(?:" + escapeRegex(installation_file_name) + ").*",
+        installation_file_name);
     response.data["installation_name"] = installation_file_name;
     response.ok = true;
   }
