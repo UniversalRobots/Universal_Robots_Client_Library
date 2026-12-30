@@ -640,7 +640,8 @@ DashboardResponse DashboardClientImplG5::commandStop()
     response.ok = true;
     if (!waitForReply("programState", "(?:STOPPED ).*"))
     {
-      response.message = "Failed to pause program. Expected 'programState' to be 'STOPPED', but didn't receive such a "
+      response.ok = false;
+      response.message = "Failed to stop program. Expected 'programState' to be 'STOPPED', but didn't receive such a "
                          "message.";
     }
   }
