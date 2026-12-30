@@ -626,6 +626,56 @@ TEST(DashboardClientG5VersionParse, malformed_replies_throw_ur_exception)
   }
 }
 
+// Answers like a dashboard server that loads every program and installation it is asked for.
+class LoadFileDashboardClient : public DashboardClientImplG5
+{
+public:
+  LoadFileDashboardClient() : DashboardClientImplG5("127.0.0.1")
+  {
+    polyscope_version_ = VersionInformation::fromString("5.15.0");
+  }
+
+  std::string sendAndReceive(const std::string& command) override
+  {
+    const std::string load_installation = "load installation ";
+    const std::string load_program = "load ";
+    if (command.rfind(load_installation, 0) == 0)
+    {
+      return "Loading installation: /programs/" + command.substr(load_installation.size());
+    }
+    if (command.rfind(load_program, 0) == 0)
+    {
+      loaded_program_ = command.substr(load_program.size());
+      return "Loading program: /programs/" + loaded_program_;
+    }
+    if (command == "programState")
+    {
+      return "STOPPED " + loaded_program_;
+    }
+    return "";
+  }
+
+private:
+  std::string loaded_program_;
+};
+
+// File names are plain text. Characters with a meaning in regular expressions must not change
+// whether the answer of the dashboard server is accepted.
+TEST(DashboardClientG5LoadFileTest, file_names_with_regex_characters_can_be_loaded)
+{
+  LoadFileDashboardClient client;
+  const std::vector<std::string> names = { "plain", "pick+place", "copy (1)", "part[2]", "what?", "a|b", "{x}^*" };
+  for (const auto& name : names)
+  {
+    const DashboardResponse program_response = client.commandLoadProgram(name + ".urp");
+    EXPECT_TRUE(program_response.ok) << "program: " << name << ".urp, message: " << program_response.message;
+
+    const DashboardResponse installation_response = client.commandLoadInstallation(name + ".installation");
+    EXPECT_TRUE(installation_response.ok)
+        << "installation: " << name << ".installation, message: " << installation_response.message;
+  }
+}
+
 namespace
 {
 struct MockG5ConnectResult
