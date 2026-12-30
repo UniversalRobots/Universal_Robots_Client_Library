@@ -579,6 +579,39 @@ TEST(DashboardClientG5ReceiveTimeoutTest, failing_long_command_restores_configur
   EXPECT_EQ(timeout.tv_usec, 0);
 }
 
+// Remembers the command that would have been sent to the dashboard server.
+class RecordingDashboardClient : public DashboardClientImplG5
+{
+public:
+  RecordingDashboardClient() : DashboardClientImplG5("127.0.0.1")
+  {
+    polyscope_version_ = VersionInformation::fromString("5.15.0");
+  }
+
+  std::string reply;
+  std::string last_command;
+
+  std::string sendAndReceive(const std::string& command) override
+  {
+    last_command = command;
+    return reply;
+  }
+};
+
+// Text passed to a command is sent as it is, also when it contains a '$'.
+TEST(DashboardClientG5PayloadTest, dollar_sign_is_sent_unchanged)
+{
+  RecordingDashboardClient client;
+
+  client.reply = "showing popup";
+  EXPECT_TRUE(client.commandPopup("Total: $100 per part").ok);
+  EXPECT_EQ(client.last_command, "popup Total: $100 per part");
+
+  client.reply = "Added log message";
+  EXPECT_TRUE(client.commandAddToLog("cost $5, see $& and $$").ok);
+  EXPECT_EQ(client.last_command, "addToLog cost $5, see $& and $$");
+}
+
 class QueryVersionDashboardClient : public DashboardClientImplG5
 {
 public:

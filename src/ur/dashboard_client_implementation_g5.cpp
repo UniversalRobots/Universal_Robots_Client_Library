@@ -1276,7 +1276,13 @@ DashboardResponse DashboardClientImplG5::commandDownloadProgram([[maybe_unused]]
 std::string DashboardClientImplG5::replacePayload(const std::string& command, const std::string& payload)
 {
   std::regex pattern("<.*>");
-  return std::regex_replace(command, pattern, payload);
+  std::smatch placeholder;
+  if (!std::regex_search(command, placeholder, pattern))
+  {
+    return command;
+  }
+  // std::regex_replace() would interpret a '$' inside the payload as the start of a format specifier.
+  return placeholder.prefix().str() + payload + placeholder.suffix().str();
 }
 
 }  // namespace urcl
