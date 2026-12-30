@@ -749,6 +749,29 @@ TEST(DashboardClientWelcomeTest, connect_can_retry_after_malformed_version_reply
   EXPECT_TRUE(recovered.connected);
 }
 
+// Acknowledges the stop request, but keeps reporting the program as playing.
+class NeverStoppingDashboardClient : public DashboardClientImplG5
+{
+public:
+  NeverStoppingDashboardClient() : DashboardClientImplG5("127.0.0.1")
+  {
+    polyscope_version_ = VersionInformation::fromString("5.15.0");
+  }
+
+  std::string sendAndReceive(const std::string& command) override
+  {
+    return command == "stop" ? "Stopped" : "PLAYING program.urp";
+  }
+};
+
+// The program state is polled for 30 seconds before the stop is reported as failed.
+TEST(DashboardClientG5StopTest, stop_fails_if_program_does_not_stop)
+{
+  NeverStoppingDashboardClient client;
+  const DashboardResponse response = client.commandStop();
+  EXPECT_FALSE(response.ok) << response.message;
+}
+
 int main(int argc, char* argv[])
 {
   ::testing::InitGoogleTest(&argc, argv);
